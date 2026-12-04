@@ -25,10 +25,11 @@ import org.wpilib.vision.camera.*;
 import org.wpilib.vision.stream.CameraServer;
 
 public class MJPGFrameConsumer implements AutoCloseable {
-    private static final double MAX_FRAMERATE = -1;
-    private static final long MAX_FRAME_PERIOD_NS = Math.round(1e9 / MAX_FRAMERATE);
-
     private long lastFrameTimeNs;
+
+    /** Minimum nanoseconds between pushed frames. 0 means unlimited. */
+    private long maxFramePeriodNs = 0;
+
     private CvSource cvSource;
     private MjpegServer mjpegServer;
 
@@ -45,6 +46,33 @@ public class MJPGFrameConsumer implements AutoCloseable {
         this(name, 320, 240, port);
     }
 
+    /**
+     * Set the size the MJPEG server rescales to. Cheap to call; the server does the resizing, so
+     * frames do not need to be resized here.
+     */
+    public void setResolution(int width, int height) {
+        if (width > 0 && height > 0) {
+            mjpegServer.setResolution(width, height);
+        }
+    }
+
+    /**
+     * Cap how often frames are pushed, which also avoids paying for JPEG encoding frames nobody
+     * will see.
+     *
+     * @param fps frames per second, or 0/negative for unlimited
+     */
+    public void setFPS(int fps) {
+        if (fps > 0) {
+            maxFramePeriodNs = Math.round(1e9 / fps);
+            mjpegServer.setFPS(fps);
+        } else {
+            maxFramePeriodNs = 0;
+            // 0 tells the server to leave the rate unspecified, i.e. don't rate limit
+            mjpegServer.setFPS(0);
+        }
+    }
+
     public void accept(CVMat image) {
         long now = NetworkTablesJNI.now();
 
@@ -52,7 +80,7 @@ public class MJPGFrameConsumer implements AutoCloseable {
             image.copyFrom(StaticFrames.LOST_MAT);
         }
 
-        if (now - lastFrameTimeNs > MAX_FRAME_PERIOD_NS) {
+        if (maxFramePeriodNs == 0 || now - lastFrameTimeNs > maxFramePeriodNs) {
             lastFrameTimeNs = now;
             cvSource.putFrame(image.getMat());
         }

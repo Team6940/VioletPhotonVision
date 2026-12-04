@@ -37,7 +37,13 @@ public enum DataSocketMessageType {
     SMT_DUPLICATEPIPELINE("duplicatePipeline"),
     SMT_CHANGEBRIGHTNESS("enabledLEDPercentage"),
     SMT_ROBOTOFFSETPOINT("robotOffsetPoint"),
-    SMT_CHANGEPIPELINETYPE("pipelineType");
+    SMT_CHANGEPIPELINETYPE("pipelineType"),
+    SMT_SETCAMERARAWPROPERTY("setCameraRawProperty"),
+    SMT_STARTSTABILITY("startDetectionStability"),
+    SMT_STOPSTABILITY("stopDetectionStability"),
+    SMT_RESETSTABILITY("resetDetectionStability"),
+    SMT_STARTAUTOTUNE("startAutoTune"),
+    SMT_CANCELAUTOTUNE("cancelAutoTune");
 
     public final String entryKey;
 

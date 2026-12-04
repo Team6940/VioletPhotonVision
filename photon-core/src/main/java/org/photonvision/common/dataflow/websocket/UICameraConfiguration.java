@@ -53,6 +53,21 @@ public class UICameraConfiguration {
     public double maxExposureRaw;
     public double minWhiteBalanceTemp;
     public double maxWhiteBalanceTemp;
+
+    /**
+     * Whether this camera exposes a gain control. True either because the per-model quirk table
+     * knows about it, or because the device scan found one.
+     */
+    public boolean gainSupported;
+    /** Gain bounds as reported by the driver. Only meaningful when {@link #gainSupported}. */
+    public double minGain;
+    public double maxGain;
+
+    /**
+     * Camera controls the device exposes that have no dedicated PhotonVision setting. Shown in the
+     * Advanced tab.
+     */
+    public List<UICameraRawProperty> advancedProperties;
     public PVCameraInfo matchedCameraInfo;
     public boolean mismatch;
 

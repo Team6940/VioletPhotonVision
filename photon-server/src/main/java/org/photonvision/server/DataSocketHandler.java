@@ -280,6 +280,59 @@ public class DataSocketHandler {
                                                 ((Long) entryValue).intValue(),
                                                 message.cameraUniqueName,
                                                 context));
+                        case SMT_SETCAMERARAWPROPERTY -> {
+                            var arr = (List<Object>) entryValue;
+                            var propName = (String) arr.get(0);
+                            var propValue = ((Number) arr.get(1)).intValue();
+
+                            dcService.publishEvent(
+                                    new IncomingWebSocketEvent<>(
+                                            DataChangeDestination.DCD_ACTIVEMODULE,
+                                            "rawCameraProperty",
+                                            Pair.of(propName, propValue),
+                                            message.cameraUniqueName,
+                                            context));
+                        }
+                        case SMT_STARTSTABILITY ->
+                                dcService.publishEvent(
+                                        new IncomingWebSocketEvent<>(
+                                                DataChangeDestination.DCD_ACTIVEMODULE,
+                                                "startStabilityMeasurement",
+                                                0,
+                                                message.cameraUniqueName,
+                                                context));
+                        case SMT_STOPSTABILITY ->
+                                dcService.publishEvent(
+                                        new IncomingWebSocketEvent<>(
+                                                DataChangeDestination.DCD_ACTIVEMODULE,
+                                                "stopStabilityMeasurement",
+                                                0,
+                                                message.cameraUniqueName,
+                                                context));
+                        case SMT_RESETSTABILITY ->
+                                dcService.publishEvent(
+                                        new IncomingWebSocketEvent<>(
+                                                DataChangeDestination.DCD_ACTIVEMODULE,
+                                                "resetStabilityMeasurement",
+                                                0,
+                                                message.cameraUniqueName,
+                                                context));
+                        case SMT_STARTAUTOTUNE ->
+                                dcService.publishEvent(
+                                        new IncomingWebSocketEvent<>(
+                                                DataChangeDestination.DCD_ACTIVEMODULE,
+                                                "startAutoTune",
+                                                (Map) entryValue,
+                                                message.cameraUniqueName,
+                                                context));
+                        case SMT_CANCELAUTOTUNE ->
+                                dcService.publishEvent(
+                                        new IncomingWebSocketEvent<>(
+                                                DataChangeDestination.DCD_ACTIVEMODULE,
+                                                "cancelAutoTune",
+                                                0,
+                                                message.cameraUniqueName,
+                                                context));
                     }
                 } catch (Exception e) {
                     logger.error("Failed to parse message!", e);

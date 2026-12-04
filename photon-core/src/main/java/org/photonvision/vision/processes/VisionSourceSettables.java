@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.opencv.core.Size;
 import org.photonvision.common.configuration.CameraConfiguration;
+import org.photonvision.common.dataflow.websocket.UICameraRawProperty;
 import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
 import org.photonvision.vision.calibration.CameraCalibrationCoefficients;
@@ -72,6 +73,45 @@ public abstract class VisionSourceSettables {
     public abstract void setBrightness(int brightness);
 
     public abstract void setGain(int gain);
+
+    /**
+     * Whether this source actually has a gain control, as discovered by scanning the device rather
+     * than by looking it up in the static per-model quirk table. Cameras with an unknown VID/PID
+     * fall back to {@link org.photonvision.vision.camera.CameraQuirk#Gain} matching; this lets them
+     * advertise gain anyway when the driver exposes the control.
+     */
+    public boolean hasGainControl() {
+        return false;
+    }
+
+    /** Minimum gain, in whatever units the underlying driver uses. Only meaningful if {@link
+     * #hasGainControl()} is true. */
+    public double getMinGain() {
+        return 0;
+    }
+
+    /** Maximum gain, in whatever units the underlying driver uses. Only meaningful if {@link
+     * #hasGainControl()} is true. */
+    public double getMaxGain() {
+        return 100;
+    }
+
+    /**
+     * Camera controls discovered by scanning the device that PhotonVision has no dedicated setting
+     * for. Empty by default; only devices that expose arbitrary driver properties (i.e. USB/V4L2)
+     * populate this.
+     */
+    public List<UICameraRawProperty> getScannedProperties() {
+        return List.of();
+    }
+
+    /**
+     * Apply one of {@link #getScannedProperties()}.
+     *
+     * @param name Property name as reported by the driver
+     * @param value Value to set, in the driver's own units
+     */
+    public void setRawProperty(String name, int value) {}
 
     // Pretty uncommon so instead of abstract this is just a no-op by default
     // Overridden by cameras with AWB gain support

@@ -32,6 +32,7 @@ public class PhotonConfiguration {
 
     private NeuralNetworkModelsSettings neuralNetworkProperties;
     private Map<String, CameraConfiguration> cameraConfigurations;
+    private StreamPreviewSettings streamPreviewSettings = new StreamPreviewSettings();
 
     public PhotonConfiguration(
             HardwareConfig hardwareConfig,
@@ -106,6 +107,14 @@ public class PhotonConfiguration {
 
     public Map<String, CameraConfiguration> getCameraConfigurations() {
         return cameraConfigurations;
+    }
+
+    public StreamPreviewSettings getStreamPreviewSettings() {
+        return streamPreviewSettings;
+    }
+
+    public void setStreamPreviewSettings(StreamPreviewSettings streamPreviewSettings) {
+        this.streamPreviewSettings = streamPreviewSettings;
     }
 
     public void addCameraConfigs(Collection<VisionSource> sources) {

@@ -19,7 +19,9 @@ package org.photonvision.common.configuration;
 
 import io.avaje.jsonb.Json;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.opencv.core.Size;
 import org.photonvision.common.dataflow.websocket.UICameraConfiguration;
@@ -63,6 +65,13 @@ public class CameraConfiguration {
     public List<CVPipelineSettings> pipelineSettings = new ArrayList<>();
 
     public DriverModePipelineSettings driveModeSettings = new DriverModePipelineSettings();
+
+    /**
+     * Values for camera controls that we surface through the "Advanced" UI rather than modelling
+     * individually. Keyed by the driver's property name. Per-camera rather than per-pipeline,
+     * because these are physical device settings.
+     */
+    public Map<String, Integer> advancedCameraControls = new HashMap<>();
 
     public CameraConfiguration(PVCameraInfo cameraInfo, String uniqueName, String nickname) {
         this.matchedCameraInfo = cameraInfo;

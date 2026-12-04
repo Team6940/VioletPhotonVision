@@ -43,6 +43,7 @@ import org.photonvision.common.configuration.ConfigProvider;
 import org.photonvision.common.configuration.NetworkConfig;
 import org.photonvision.common.configuration.NeuralNetworkModelManager;
 import org.photonvision.common.configuration.NeuralNetworkModelsSettings.ModelProperties;
+import org.photonvision.common.configuration.StreamPreviewSettings;
 import org.photonvision.common.dataflow.DataChangeDestination;
 import org.photonvision.common.dataflow.DataChangeService;
 import org.photonvision.common.dataflow.events.IncomingWebSocketEvent;
@@ -401,6 +402,31 @@ public class RequestHandler {
         NetworkManager.getInstance().reinitialize();
 
         NetworkTablesManager.getInstance().setConfig(config);
+    }
+
+    public static void onStreamPreviewSettingsRequest(Context ctx) {
+        StreamPreviewSettings settings;
+        try {
+            settings = ctx.bodyAsClass(StreamPreviewSettings.class);
+
+            ctx.status(200);
+            ctx.result("Successfully saved preview streaming settings");
+            logger.info("Successfully saved preview streaming settings");
+        } catch (IllegalStateException | JsonException e) {
+            ctx.status(400);
+            ctx.result("The provided preview streaming settings were malformed");
+            logger.error("The provided preview streaming settings were malformed", e);
+            return;
+        }
+
+        settings.sanitize();
+
+        ConfigProvider.getInstance().getConfig().setStreamPreviewSettings(settings);
+        ConfigProvider.getInstance().requestSave();
+
+        for (var module : VisionSourceManager.getInstance().getVisionModules()) {
+            module.applyStreamPreviewSettings();
+        }
     }
 
     @Json

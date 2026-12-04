@@ -79,6 +79,7 @@ public class ConfigProvider {
         static final String HARDWARE_SETTINGS = "hardwareSettings";
         static final String FIELD_CONFIG = "fieldLayout";
         static final String NEURAL_NETWORK_PROPERTIES = "neuralNetworkProperties";
+        static final String STREAM_PREVIEW_SETTINGS = "streamPreviewSettings";
     }
 
     private static final String dbNameDefault = "photon.sqlite";
@@ -483,6 +484,12 @@ public class ConfigProvider {
             var field =
                     loadConfigOrDefault(
                             conn, GlobalKeys.FIELD_CONFIG, Field.class, this::fieldDefault);
+            var streamPreview =
+                    loadConfigOrDefault(
+                            conn,
+                            GlobalKeys.STREAM_PREVIEW_SETTINGS,
+                            StreamPreviewSettings.class,
+                            StreamPreviewSettings::new);
             var cams = loadCameraConfigs(conn);
 
             try {
@@ -494,6 +501,7 @@ public class ConfigProvider {
             this.config =
                     new PhotonConfiguration(
                             hardwareConfig, hardwareSettings, networkConfig, field, nnProps, cams);
+            this.config.setStreamPreviewSettings(streamPreview);
         }
     }
 
@@ -656,6 +664,16 @@ public class ConfigProvider {
                 statement3.executeUpdate();
                 statement3.close();
             }
+
+            statement3 = conn.prepareStatement(sqlString);
+            addFile(
+                    statement3,
+                    GlobalKeys.STREAM_PREVIEW_SETTINGS,
+                    Jsonb.instance()
+                            .type(StreamPreviewSettings.class)
+                            .toJson(config.getStreamPreviewSettings()));
+            statement3.executeUpdate();
+            statement3.close();
 
         } catch (SQLException | IllegalStateException | JsonException e) {
             logger.error("Error saving global", e);

@@ -36,6 +36,7 @@ import org.photonvision.vision.calibration.CameraCalibrationCoefficients;
 import org.photonvision.vision.pipeline.AdvancedPipelineSettings;
 import org.photonvision.vision.pipeline.PipelineType;
 import org.photonvision.vision.pipeline.UICalibrationData;
+import org.photonvision.vision.processes.autotune.AutoTuneRequest;
 import org.photonvision.vision.target.RobotOffsetPointOperation;
 import org.wpilib.util.Pair;
 
@@ -126,6 +127,18 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
                         parentModule.saveAndBroadcastAll();
                     }
                     case "isDriverMode" -> parentModule.setDriverMode((Boolean) newPropValue);
+                    case "rawCameraProperty" -> {
+                        var pair = (Pair<String, Integer>) newPropValue;
+                        parentModule.visionSource
+                                .getSettables()
+                                .setRawProperty(pair.getFirst(), pair.getSecond());
+                        parentModule.saveAndBroadcastAll();
+                    }
+                    case "startStabilityMeasurement" -> parentModule.startStabilityMeasurement();
+                    case "stopStabilityMeasurement" -> parentModule.stopStabilityMeasurement();
+                    case "resetStabilityMeasurement" -> parentModule.resetStabilityMeasurement();
+                    case "startAutoTune" -> startAutoTune((Map<String, Object>) newPropValue);
+                    case "cancelAutoTune" -> parentModule.cancelAutoTune();
                     default -> {
                         // special case for camera settables
                         if (propName.startsWith("camera")) {
@@ -185,6 +198,33 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
         logger.info("Changing pipeline nickname to " + newNickname);
         parentModule.pipelineManager.getCurrentPipelineSettings().pipelineNickname = newNickname;
         parentModule.saveAndBroadcastAll();
+    }
+
+    private void startAutoTune(Map<String, Object> data) {
+        double weight = data.get("weight") instanceof Number n ? n.doubleValue() : 0.5;
+
+        List<String> params = new ArrayList<>();
+        if (data.get("params") instanceof List<?> list) {
+            for (var entry : list) {
+                params.add(String.valueOf(entry));
+            }
+        }
+
+        var request =
+                new AutoTuneRequest(
+                        weight,
+                        params,
+                        intOf(data.get("evalFrames"), AutoTuneRequest.DEFAULT_EVAL_FRAMES),
+                        intOf(data.get("maxTotalFrames"), AutoTuneRequest.DEFAULT_MAX_TOTAL_FRAMES),
+                        intOf(data.get("maxPasses"), AutoTuneRequest.DEFAULT_MAX_PASSES));
+
+        if (!parentModule.startAutoTune(request)) {
+            logger.warn("Auto tune could not be started; no applicable parameters");
+        }
+    }
+
+    private static int intOf(Object value, int fallback) {
+        return value instanceof Number n ? n.intValue() : fallback;
     }
 
     public void newPipelineInfo(Pair<String, PipelineType> typeName) {

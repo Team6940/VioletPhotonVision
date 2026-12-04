@@ -72,7 +72,8 @@ public class UIPhotonConfiguration {
                                 Platform.getNativePlatform(),
                                 NetworkTablesManager.getInstance().conflictingHostname,
                                 NetworkTablesManager.getInstance().conflictingCameras),
-                        c.getFieldLayout()),
+                        c.getFieldLayout(),
+                        c.getStreamPreviewSettings()),
                 VisionSourceManager.getInstance().getVisionModules().stream()
                         .map(VisionModule::toUICameraConfig)
                         .toList());

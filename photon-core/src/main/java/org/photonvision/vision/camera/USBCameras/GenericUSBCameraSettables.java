@@ -20,10 +20,14 @@ package org.photonvision.vision.camera.USBCameras;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.photonvision.common.configuration.CameraConfiguration;
+import org.photonvision.common.dataflow.websocket.UICameraRawProperty;
 import org.photonvision.vision.camera.CameraQuirk;
 import org.photonvision.vision.processes.VisionSourceSettables;
 import org.wpilib.util.PixelFormat;
@@ -44,12 +48,67 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
     protected VideoProperty autoExposureProp = null;
     protected VideoProperty wbTempProp = null;
 
+    /**
+     * Every property the device reported when we last scanned it, in driver order. Populated by
+     * {@link #scanProperties()} on first connect.
+     */
+    protected List<VideoProperty> scannedProperties = List.of();
+
+    /** The device's gain control, if it has one. Resolved by {@link #resolveGainProperty()}. */
+    protected VideoProperty gainProp = null;
+
+    /** Gain property names we accept, in priority order. */
+    protected static final List<String> GAIN_PROPERTY_NAMES =
+            List.of("gain", "sensor_gain", "analog_gain", "digital_gain", "gain_absolute");
+
+    /**
+     * Properties we already expose through a dedicated PhotonVision setting (or that we pin in
+     * {@link #setAllCamDefaults()}). These must not show up again in the Advanced list. Lowercase.
+     */
+    protected static final Set<String> ALREADY_EXPOSED_PROPERTY_NAMES =
+            Set.of(
+                    // Exposure -- has its own slider
+                    "raw_exposure_absolute",
+                    "raw_exposure_time_absolute",
+                    "exposure",
+                    "raw_exposure",
+                    "exposure_auto",
+                    "auto_exposure",
+                    // Pinned by setAllCamDefaults()
+                    "auto_exposure_bias",
+                    "exposure_metering_mode",
+                    "exposure_dynamic_framerate",
+                    "iso_sensitivity",
+                    "iso_sensitivity_auto",
+                    // Gain -- has its own slider
+                    "gain",
+                    "gain_absolute",
+                    "gain_automatic",
+                    "sensor_gain",
+                    "analog_gain",
+                    "digital_gain",
+                    // Brightness -- has its own slider
+                    "brightness",
+                    // White balance -- has its own controls
+                    "white_balance_temperature",
+                    "whitebalance",
+                    "white_balance_automatic",
+                    // Pinned by setAllCamDefaults()
+                    "image_stabilization",
+                    "power_line_frequency",
+                    "scene_mode",
+                    "focus_auto",
+                    "focus_absolute");
+
     protected double minExposure = 1;
     protected double maxExposure = 80000;
 
     protected double minWhiteBalanceTemp = 1;
     protected double maxWhiteBalanceTemp = 4000;
     protected int lastWhiteBalanceTemp = 4000;
+
+    protected double minGain = 0;
+    protected double maxGain = 100;
 
     protected static final int PROP_AUTO_EXPOSURE_ENABLED = 3;
     protected static final int PROP_AUTO_EXPOSURE_DISABLED = 1;
@@ -76,6 +135,162 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         if (wbTempProp != null) {
             this.minWhiteBalanceTemp = wbTempProp.getMin();
             this.maxWhiteBalanceTemp = wbTempProp.getMax();
+        }
+    }
+
+    /**
+     * Ask the driver which controls this device actually exposes. Must only be called once the
+     * device is connected -- before that cscore has no properties to report.
+     */
+    protected void scanProperties() {
+        List<VideoProperty> found = new ArrayList<>();
+        try {
+            for (VideoProperty prop : camera.enumerateProperties()) {
+                if (prop.getKind() != VideoProperty.Kind.NONE) found.add(prop);
+            }
+        } catch (Exception e) {
+            logger.error("Exception while enumerating camera properties!", e);
+            scannedProperties = List.of();
+            return;
+        }
+
+        scannedProperties = List.copyOf(found);
+        logger.debug(
+                "Scanned " + scannedProperties.size() + " properties for " + camera.getName());
+        resolveGainProperty();
+    }
+
+    /**
+     * Pick the device's gain control, preferring well-known names in {@link #GAIN_PROPERTY_NAMES}.
+     * Some drivers name it something else entirely, so fall back to any property whose name
+     * contains "gain" but which isn't an automatic-white-balance gain.
+     */
+    protected void resolveGainProperty() {
+        gainProp = null;
+
+        for (String name : GAIN_PROPERTY_NAMES) {
+            for (VideoProperty prop : scannedProperties) {
+                if (prop.getName().equalsIgnoreCase(name)) {
+                    gainProp = prop;
+                    break;
+                }
+            }
+            if (gainProp != null) break;
+        }
+
+        if (gainProp == null) {
+            for (VideoProperty prop : scannedProperties) {
+                var name = prop.getName().toLowerCase();
+                if (name.contains("gain")
+                        && !name.contains("white_balance")
+                        && !name.contains("awb")
+                        && prop.isInteger()) {
+                    gainProp = prop;
+                    break;
+                }
+            }
+        }
+
+        if (gainProp != null) {
+            minGain = gainProp.getMin();
+            maxGain = gainProp.getMax();
+            // Guard against drivers that report a degenerate or inverted range
+            if (maxGain <= minGain) {
+                minGain = 0;
+                maxGain = Math.max(1, gainProp.getMax());
+            }
+            logger.debug(
+                    "Resolved gain control '"
+                            + gainProp.getName()
+                            + "' with range "
+                            + minGain
+                            + ".."
+                            + maxGain);
+        }
+    }
+
+    @Override
+    public boolean hasGainControl() {
+        return gainProp != null;
+    }
+
+    @Override
+    public double getMinGain() {
+        return minGain;
+    }
+
+    @Override
+    public double getMaxGain() {
+        return maxGain;
+    }
+
+    @Override
+    public List<UICameraRawProperty> getScannedProperties() {
+        if (!cameraPropertiesCached) return List.of();
+
+        List<UICameraRawProperty> ret = new ArrayList<>();
+        for (VideoProperty prop : scannedProperties) {
+            // STRING properties can't be represented by our integer-valued UI control
+            if (prop.getKind() == VideoProperty.Kind.NONE || prop.isString()) continue;
+
+            var lowerName = prop.getName().toLowerCase(Locale.ROOT);
+            if (ALREADY_EXPOSED_PROPERTY_NAMES.contains(lowerName)) continue;
+
+            // Belt and braces: never re-list whatever we resolved as the gain control
+            if (gainProp != null && prop.getName().equalsIgnoreCase(gainProp.getName())) continue;
+
+            ret.add(new UICameraRawProperty(prop));
+        }
+
+        ret.sort(Comparator.comparing(p -> p.name));
+        return ret;
+    }
+
+    @Override
+    public void setRawProperty(String name, int value) {
+        VideoProperty target = null;
+        for (VideoProperty prop : scannedProperties) {
+            if (prop.getName().equalsIgnoreCase(name)) {
+                target = prop;
+                break;
+            }
+        }
+
+        if (target == null || target.getKind() == VideoProperty.Kind.NONE) {
+            logger.warn("Camera " + camera.getName() + " has no property named " + name);
+            return;
+        }
+
+        try {
+            int propVal = (int) Math.clamp(value, target.getMin(), target.getMax());
+            target.set(propVal);
+
+            // Stored under the driver's own casing so we can find it again on reconnect
+            configuration.advancedCameraControls.put(target.getName(), propVal);
+        } catch (VideoException e) {
+            logger.error("Failed to set camera property " + name + "!", e);
+        }
+    }
+
+    /**
+     * Re-apply Advanced controls the user set previously. Called after {@link #setAllCamDefaults()}
+     * so our stored values win over the defaults.
+     */
+    protected void applyAdvancedCameraControls() {
+        var saved = configuration.advancedCameraControls;
+        if (saved == null || saved.isEmpty()) return;
+
+        for (var entry : saved.entrySet()) {
+            for (VideoProperty prop : scannedProperties) {
+                if (!prop.getName().equalsIgnoreCase(entry.getKey())) continue;
+
+                try {
+                    prop.set((int) Math.clamp(entry.getValue(), prop.getMin(), prop.getMax()));
+                } catch (VideoException e) {
+                    logger.error("Failed to restore camera property " + entry.getKey(), e);
+                }
+                break;
+            }
         }
     }
 
@@ -265,7 +480,30 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
 
     @Override
     public void setGain(int gain) {
+        // Turn off any automatic gain first, otherwise the driver may fight us
         softSet("gain_automatic", 0);
+
+        if (gainProp != null) {
+            try {
+                int propVal = (int) Math.clamp(gain, minGain, maxGain);
+
+                logger.debug(
+                        "Setting property "
+                                + gainProp.getName()
+                                + " to "
+                                + propVal
+                                + " (user requested "
+                                + gain
+                                + ")");
+
+                gainProp.set(propVal);
+            } catch (VideoException e) {
+                logger.error("Failed to set camera gain!", e);
+            }
+            return;
+        }
+
+        // No scanned gain control -- keep the old forgiving behavior
         softSet("gain", gain);
     }
 
@@ -411,11 +649,13 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         logger.info("Caching cscore properties");
 
         // Now that our device is actually connected, we can enumerate properties/video modes
+        scanProperties();
         setUpExposureProperties();
         setUpWhiteBalanceProperties();
         cacheVideoModes();
 
         setAllCamDefaults();
+        applyAdvancedCameraControls();
 
         calculateFrameStaticProps();
     }

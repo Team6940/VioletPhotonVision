@@ -59,6 +59,8 @@ import org.photonvision.vision.pipeline.OutputStreamPipeline;
 import org.photonvision.vision.pipeline.ReflectivePipelineSettings;
 import org.photonvision.vision.pipeline.UICalibrationData;
 import org.photonvision.vision.pipeline.result.CVPipelineResult;
+import org.photonvision.vision.processes.autotune.AutoTuneRequest;
+import org.photonvision.vision.processes.autotune.PipelineAutoTuner;
 import org.photonvision.vision.target.TargetModel;
 import org.photonvision.vision.target.TrackedTarget;
 import org.wpilib.vision.camera.CameraServerJNI;
@@ -86,6 +88,15 @@ public class VisionModule implements AutoCloseable {
     private final UIDataPublisher uiDataConsumer;
     private final StatusLEDConsumer statusLEDsConsumer;
     protected final QuirkyCamera cameraQuirks;
+
+    private final DetectionStabilityMeasurer stabilityMeasurer;
+    private final PipelineAutoTuner autoTuner;
+
+    /**
+     * Set once we've re-applied the current pipeline after the device first connected, so that
+     * controls discovered by scanning (rather than by the static quirk table) take effect.
+     */
+    private volatile boolean cameraControlSupportApplied = false;
 
     protected TrackedTarget lastPipelineResultBestTarget;
 
@@ -124,9 +135,12 @@ public class VisionModule implements AutoCloseable {
         if (visionSource.getCameraConfiguration().cameraQuirks == null)
             visionSource.getCameraConfiguration().cameraQuirks = QuirkyCamera.DefaultCamera;
 
+        this.pipelineManager = pipelineManager;
+        this.visionSource = visionSource;
+
         // We don't show gain if the config says it's -1. So check here to make sure
         // it's non-negative if it _is_ supported
-        if (cameraQuirks.hasQuirk(CameraQuirk.Gain)) {
+        if (gainSupported()) {
             pipelineManager.userPipelineSettings.forEach(
                     it -> {
                         if (it.cameraGain == -1) it.cameraGain = 75; // Sane default
@@ -140,8 +154,6 @@ public class VisionModule implements AutoCloseable {
                     });
         }
 
-        this.pipelineManager = pipelineManager;
-        this.visionSource = visionSource;
         changeSubscriber = new VisionModuleChangeSubscriber(this);
         this.visionRunner =
                 new VisionRunner(
@@ -174,9 +186,18 @@ public class VisionModule implements AutoCloseable {
                 new UIDataPublisher(visionSource.getSettables().getConfiguration().uniqueName);
         statusLEDsConsumer =
                 new StatusLEDConsumer(visionSource.getSettables().getConfiguration().uniqueName);
+        stabilityMeasurer =
+                new DetectionStabilityMeasurer(
+                        visionSource.getSettables().getConfiguration().uniqueName);
+        autoTuner =
+                new PipelineAutoTuner(
+                        visionSource.getSettables().getConfiguration().uniqueName,
+                        this::saveAndBroadcastAll);
         resultConsumers.add(ntConsumer);
         resultConsumers.add(uiDataConsumer);
         resultConsumers.add(statusLEDsConsumer);
+        resultConsumers.add(stabilityMeasurer);
+        resultConsumers.add(autoTuner);
         resultConsumers.add(
                 (result) ->
                         lastPipelineResultBestTarget =
@@ -237,6 +258,43 @@ public class VisionModule implements AutoCloseable {
                 new MJPGFrameConsumer(
                         camHostname + "_Port_" + outputStreamPort + "_Output_MJPEG_Server",
                         outputStreamPort);
+
+        applyStreamPreviewSettings();
+    }
+
+    /**
+     * Push the global preview-stream settings onto this camera's MJPEG servers. Called when the
+     * streams are created, when the video mode changes, and when the user edits the settings.
+     */
+    public void applyStreamPreviewSettings() {
+        if (inputVideoStreamer == null || outputVideoStreamer == null) return;
+
+        var preview = ConfigProvider.getInstance().getConfig().getStreamPreviewSettings();
+
+        int width = preview.width;
+        int height = preview.height;
+        int fps = preview.fps;
+
+        if (preview.followInputResolution) {
+            try {
+                var mode = visionSource.getSettables().getCurrentVideoMode();
+                if (mode != null) {
+                    width = mode.width;
+                    height = mode.height;
+                    fps = mode.fps;
+                }
+            } catch (Exception e) {
+                logger.warn("Could not read video mode for preview streaming, using defaults: " + e);
+                width = preview.width;
+                height = preview.height;
+                fps = preview.fps;
+            }
+        }
+
+        inputVideoStreamer.setResolution(width, height);
+        inputVideoStreamer.setFPS(fps);
+        outputVideoStreamer.setResolution(width, height);
+        outputVideoStreamer.setFPS(fps);
     }
 
     private void recreateStreamResultConsumers() {
@@ -374,6 +432,15 @@ public class VisionModule implements AutoCloseable {
         return visionSource.isVendorCamera();
     }
 
+    /**
+     * Whether this camera has a controllable gain. Either the static per-model quirk table knows
+     * about it, or the device scan found a gain control on an otherwise-unknown camera.
+     */
+    boolean gainSupported() {
+        return cameraQuirks.hasQuirk(CameraQuirk.Gain)
+                || visionSource.getSettables().hasGainControl();
+    }
+
     public VisionModuleChangeSubscriber getChangeSubscriber() {
         return changeSubscriber;
     }
@@ -422,7 +489,7 @@ public class VisionModule implements AutoCloseable {
         settings.tagFamily = data.tagFamily;
 
         // Disable gain if not applicable
-        if (!cameraQuirks.hasQuirk(CameraQuirk.Gain)) {
+        if (!gainSupported()) {
             settings.cameraGain = -1;
         }
         if (!cameraQuirks.hasQuirk(CameraQuirk.AwbRedBlueGain)) {
@@ -599,7 +666,7 @@ public class VisionModule implements AutoCloseable {
                         logger.error("Unable to set camera auto exposure!");
                         logger.error(e.toString());
                     }
-                    if (cameraQuirks.hasQuirk(CameraQuirk.Gain)) {
+                    if (gainSupported()) {
                         // If the gain is disabled for some reason, re-enable it
                         if (pipelineSettings.cameraGain == -1) pipelineSettings.cameraGain = 75;
                         settables.setGain(Math.max(0, pipelineSettings.cameraGain));
@@ -628,6 +695,9 @@ public class VisionModule implements AutoCloseable {
 
                     settables.getConfiguration().currentPipelineIndex =
                             pipelineManager.getRequestedIndex();
+
+                    // The preview may track the input resolution, which just changed
+                    applyStreamPreviewSettings();
                 });
 
         return true;
@@ -678,6 +748,31 @@ public class VisionModule implements AutoCloseable {
                 .publishEvent(new OutgoingUIEvent<>("mutatePipeline", map, originContext));
     }
 
+    public void startStabilityMeasurement() {
+        stabilityMeasurer.start();
+    }
+
+    public void stopStabilityMeasurement() {
+        stabilityMeasurer.stop();
+    }
+
+    public void resetStabilityMeasurement() {
+        stabilityMeasurer.reset();
+    }
+
+    public boolean startAutoTune(AutoTuneRequest request) {
+        return autoTuner.start(
+                request, pipelineManager.getCurrentPipelineSettings(), visionSource.getSettables());
+    }
+
+    public void cancelAutoTune() {
+        autoTuner.cancel();
+    }
+
+    public boolean isAutoTuneRunning() {
+        return autoTuner.isRunning();
+    }
+
     public void setCameraNickname(String newName) {
         visionSource.getSettables().getConfiguration().nickname = newName;
         ntConsumer.updateCameraNickname(newName);
@@ -690,6 +785,11 @@ public class VisionModule implements AutoCloseable {
 
     public UICameraConfiguration toUICameraConfig() {
         var ret = new UICameraConfiguration();
+
+        // Checking connectivity has the side effect of running the one-time property scan on first
+        // connect, so do it before reading anything the scan populates.
+        ret.isConnected = visionSource.getFrameProvider().isConnected();
+        ret.hasConnected = visionSource.getFrameProvider().hasConnected();
 
         var config = visionSource.getCameraConfiguration();
         ret.matchedCameraInfo = config.matchedCameraInfo;
@@ -707,6 +807,10 @@ public class VisionModule implements AutoCloseable {
         ret.maxExposureRaw = visionSource.getSettables().getMaxExposureRaw();
         ret.minWhiteBalanceTemp = visionSource.getSettables().getMinWhiteBalanceTemp();
         ret.maxWhiteBalanceTemp = visionSource.getSettables().getMaxWhiteBalanceTemp();
+        ret.gainSupported = gainSupported();
+        ret.minGain = visionSource.getSettables().getMinGain();
+        ret.maxGain = visionSource.getSettables().getMaxGain();
+        ret.advancedProperties = visionSource.getSettables().getScannedProperties();
 
         ret.deactivated = config.deactivated;
         ret.isEnabled = getEnabled();
@@ -749,9 +853,6 @@ public class VisionModule implements AutoCloseable {
 
         ret.isFovConfigurable =
                 !(ConfigProvider.getInstance().getConfig().getHardwareConfig().hasPresetFOV());
-
-        ret.isConnected = visionSource.getFrameProvider().isConnected();
-        ret.hasConnected = visionSource.getFrameProvider().hasConnected();
 
         return ret;
     }
@@ -807,6 +908,8 @@ public class VisionModule implements AutoCloseable {
     }
 
     private void consumeResult(CVPipelineResult result) {
+        applyScannedCameraControlsOnce();
+
         consumePipelineResult(result);
 
         // Pipelines like DriverMode and Calibrate3dPipeline have null output frames
@@ -827,6 +930,28 @@ public class VisionModule implements AutoCloseable {
         for (var dataConsumer : resultConsumers) {
             dataConsumer.accept(result);
         }
+    }
+
+    /**
+     * Controls discovered by scanning only exist once the device has connected, which happens after
+     * this module is constructed and its first pipeline has already been applied. Re-apply the
+     * current pipeline exactly once at that point so those controls take effect, and push the
+     * corrected settings to the UI.
+     *
+     * <p>Runs on the vision thread; {@link VisionRunner#runSynchronously} merely queues, so this is
+     * safe to call from a result consumer.
+     */
+    private void applyScannedCameraControlsOnce() {
+        if (cameraControlSupportApplied) return;
+        if (!visionSource.getFrameProvider().hasConnected()) return;
+
+        cameraControlSupportApplied = true;
+
+        if (!gainSupported()) return;
+
+        logger.debug("Camera controls scanned -- re-applying current pipeline");
+        setPipeline(pipelineManager.getRequestedIndex());
+        saveAndBroadcastAll();
     }
 
     /** Consume stream/target results, no rate limiting applied */

@@ -18,6 +18,7 @@
 package org.photonvision.common.dataflow.websocket;
 
 import io.avaje.jsonb.Json;
+import org.photonvision.common.configuration.StreamPreviewSettings;
 import org.wpilib.fields.Field;
 
 @Json
@@ -26,15 +27,18 @@ public class UIProgramSettings {
             UINetConfig networkSettings,
             UILightingConfig lighting,
             UIGeneralSettings general,
-            Field field) {
+            Field field,
+            StreamPreviewSettings streamPreview) {
         this.networkSettings = networkSettings;
         this.lighting = lighting;
         this.general = general;
         this.field = field;
+        this.streamPreview = streamPreview;
     }
 
     public UINetConfig networkSettings;
     public UILightingConfig lighting;
     public UIGeneralSettings general;
     public Field field;
+    public StreamPreviewSettings streamPreview;
 }
