@@ -26,20 +26,21 @@ import org.photonvision.common.dataflow.DataChangeService;
 import org.photonvision.common.dataflow.events.OutgoingUIEvent;
 import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
+import org.photonvision.vision.pipe.impl.FocusPipe;
 import org.photonvision.vision.pipeline.AdvancedPipelineSettings;
 import org.photonvision.vision.pipeline.AprilTagPipelineSettings;
 import org.photonvision.vision.pipeline.CVPipelineSettings;
 import org.photonvision.vision.pipeline.result.CVPipelineResult;
-import org.photonvision.vision.pipe.impl.FocusPipe;
 import org.photonvision.vision.processes.VisionSourceSettables;
 
 /**
  * Hill-climbs pipeline parameters over a three-stage schedule.
  *
- * <p>Why stages: focus score (variance of the Laplacian) is a dense signal available on every frame,
- * so it is a good guide early when nothing is detected yet and a bad guide late -- it happily rewards
- * cranking gain and noise. Detections per frame is the metric we actually care about, but it is
- * sparse and noisy. So we walk from the dense, smooth signal to the sparse, meaningful one:
+ * <p>Why stages: focus score (variance of the Laplacian) is a dense signal available on every
+ * frame, so it is a good guide early when nothing is detected yet and a bad guide late -- it
+ * happily rewards cranking gain and noise. Detections per frame is the metric we actually care
+ * about, but it is sparse and noisy. So we walk from the dense, smooth signal to the sparse,
+ * meaningful one:
  *
  * <ol>
  *   <li><b>Focus only</b> -- get the image usable (exposure, gain, blur).
@@ -47,10 +48,10 @@ import org.photonvision.vision.processes.VisionSourceSettables;
  *   <li><b>DpF only</b> -- squeeze detection settings.
  * </ol>
  *
- * <p>Within each stage it is a greedy coordinate descent rather than a real gradient method: for each
- * parameter in turn we probe one direction, keep stepping while the objective improves, then try the
- * other direction, halving the step when it stops helping. That keeps it robust against a discrete,
- * noisy objective -- detection counts are not differentiable.
+ * <p>Within each stage it is a greedy coordinate descent rather than a real gradient method: for
+ * each parameter in turn we probe one direction, keep stepping while the objective improves, then
+ * try the other direction, halving the step when it stops helping. That keeps it robust against a
+ * discrete, noisy objective -- detection counts are not differentiable.
  *
  * <p>{@link #accept} runs on the vision thread, once per frame, so it can mutate the live settings
  * object directly; the pipeline picks the new values up on the following frame.
@@ -147,7 +148,9 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
      *     selected)
      */
     public synchronized boolean start(
-            AutoTuneRequest rawRequest, CVPipelineSettings settings, VisionSourceSettables settables) {
+            AutoTuneRequest rawRequest,
+            CVPipelineSettings settings,
+            VisionSourceSettables settables) {
         if (isRunning()) {
             logger.warn("Auto tune already running; ignoring start request");
             return false;
@@ -229,7 +232,8 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
         if (evalCount >= request.evalFrames()) {
             finishEvaluation();
         } else if (totalFrames >= request.maxTotalFrames()) {
-            // Out of budget mid-probe: the value on the settings object right now was never shown to
+            // Out of budget mid-probe: the value on the settings object right now was never shown
+            // to
             // be an improvement, so fall back to the best confirmed configuration first.
             logger.info("Auto tune budget exhausted; reverting to best confirmed values");
             revertToBestConfirmed();
@@ -256,7 +260,9 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
         paramIdx = 0;
         stageFramesUsed = 0;
         stageFrameBudget =
-                Math.max(request.evalFrames(), request.maxTotalFrames() / Math.max(1, stages.size()));
+                Math.max(
+                        request.evalFrames(),
+                        request.maxTotalFrames() / Math.max(1, stages.size()));
 
         // Scores from different objectives are not comparable, so start the stage fresh
         bestScore = 0;
@@ -411,7 +417,8 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
             Double committed = committedValues.get(param.name());
             if (committed != null) {
                 setValue(param, committed);
-            } else if (paramIdx < catalog.size() && catalog.get(paramIdx).name().equals(param.name())) {
+            } else if (paramIdx < catalog.size()
+                    && catalog.get(paramIdx).name().equals(param.name())) {
                 setValue(param, paramBestValue);
             }
         }
@@ -439,7 +446,9 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
             case "cameraBrightness" -> advancedSettings.cameraBrightness;
             case "cameraGain" -> advancedSettings.cameraGain;
             case "cameraExposureRaw" -> advancedSettings.cameraExposureRaw;
-            default -> throw new IllegalArgumentException("Unknown auto tune parameter " + param.name());
+            default ->
+                    throw new IllegalArgumentException(
+                            "Unknown auto tune parameter " + param.name());
         };
     }
 
@@ -463,7 +472,9 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
                 advancedSettings.cameraExposureRaw = value;
                 settables.setExposureRaw(value);
             }
-            default -> throw new IllegalArgumentException("Unknown auto tune parameter " + param.name());
+            default ->
+                    throw new IllegalArgumentException(
+                            "Unknown auto tune parameter " + param.name());
         }
     }
 
@@ -480,7 +491,8 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
         return switch (objective) {
             case DPF -> dpf;
             case FOCUS -> focus;
-            case WEIGHTED -> objectiveWeight * (dpf / baseDpf) + (1 - objectiveWeight) * (focus / baseFocus);
+            case WEIGHTED ->
+                    objectiveWeight * (dpf / baseDpf) + (1 - objectiveWeight) * (focus / baseFocus);
         };
     }
 

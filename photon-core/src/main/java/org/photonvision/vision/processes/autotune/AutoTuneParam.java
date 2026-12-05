@@ -47,9 +47,9 @@ public record AutoTuneParam(
     /**
      * The parameters Auto Tune offers for a given pipeline.
      *
-     * <p>Deliberately excluded: {@code threads} (affects speed, not quality) and {@code tagFamily} /
-     * {@code doMultiTarget} / {@code doSingleTargetAlways} (change what a result means rather than
-     * how good it is).
+     * <p>Deliberately excluded: {@code threads} (affects speed, not quality) and {@code tagFamily}
+     * / {@code doMultiTarget} / {@code doSingleTargetAlways} (change what a result means rather
+     * than how good it is).
      */
     public static List<AutoTuneParam> forPipeline(CVPipelineSettings settings) {
         List<AutoTuneParam> ret = new ArrayList<>();

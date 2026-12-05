@@ -59,8 +59,10 @@ public class UICameraConfiguration {
      * knows about it, or because the device scan found one.
      */
     public boolean gainSupported;
+
     /** Gain bounds as reported by the driver. Only meaningful when {@link #gainSupported}. */
     public double minGain;
+
     public double maxGain;
 
     /**
@@ -68,6 +70,7 @@ public class UICameraConfiguration {
      * Advanced tab.
      */
     public List<UICameraRawProperty> advancedProperties;
+
     public PVCameraInfo matchedCameraInfo;
     public boolean mismatch;
 

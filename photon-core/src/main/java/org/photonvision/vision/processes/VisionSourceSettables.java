@@ -84,14 +84,18 @@ public abstract class VisionSourceSettables {
         return false;
     }
 
-    /** Minimum gain, in whatever units the underlying driver uses. Only meaningful if {@link
-     * #hasGainControl()} is true. */
+    /**
+     * Minimum gain, in whatever units the underlying driver uses. Only meaningful if {@link
+     * #hasGainControl()} is true.
+     */
     public double getMinGain() {
         return 0;
     }
 
-    /** Maximum gain, in whatever units the underlying driver uses. Only meaningful if {@link
-     * #hasGainControl()} is true. */
+    /**
+     * Maximum gain, in whatever units the underlying driver uses. Only meaningful if {@link
+     * #hasGainControl()} is true.
+     */
     public double getMaxGain() {
         return 100;
     }

@@ -155,8 +155,7 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         }
 
         scannedProperties = List.copyOf(found);
-        logger.debug(
-                "Scanned " + scannedProperties.size() + " properties for " + camera.getName());
+        logger.debug("Scanned " + scannedProperties.size() + " properties for " + camera.getName());
         resolveGainProperty();
     }
 

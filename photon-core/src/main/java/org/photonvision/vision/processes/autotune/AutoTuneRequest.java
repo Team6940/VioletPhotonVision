@@ -24,29 +24,26 @@ import java.util.List;
  * What the user asked Auto Tune to do.
  *
  * <p>The tuning schedule itself is fixed in three stages (focus, then a blend, then detections) --
- * see {@link PipelineAutoTuner}. Only the blend weight is exposed, because that is the one genuinely
- * ambiguous knob.
+ * see {@link PipelineAutoTuner}. Only the blend weight is exposed, because that is the one
+ * genuinely ambiguous knob.
  *
  * @param weight for the blended middle stage, how much to favour DpF (0..1)
  * @param params names of the parameters that are allowed to change
- * @param evalFrames how many frames to average each candidate over. Detection counts are noisy frame
- *     to frame, so this must not be too small
+ * @param evalFrames how many frames to average each candidate over. Detection counts are noisy
+ *     frame to frame, so this must not be too small
  * @param maxTotalFrames overall budget across all stages, so a tune always terminates
  * @param maxPasses how many times to sweep the parameter list within each stage
  */
 public record AutoTuneRequest(
-        double weight,
-        List<String> params,
-        int evalFrames,
-        int maxTotalFrames,
-        int maxPasses) {
+        double weight, List<String> params, int evalFrames, int maxTotalFrames, int maxPasses) {
 
     public static final int DEFAULT_EVAL_FRAMES = 20;
     public static final int DEFAULT_MAX_TOTAL_FRAMES = 2000;
     public static final int DEFAULT_MAX_PASSES = 1;
 
     public static AutoTuneRequest defaults() {
-        return new AutoTuneRequest(0.5, List.of(), DEFAULT_EVAL_FRAMES, DEFAULT_MAX_TOTAL_FRAMES, DEFAULT_MAX_PASSES);
+        return new AutoTuneRequest(
+                0.5, List.of(), DEFAULT_EVAL_FRAMES, DEFAULT_MAX_TOTAL_FRAMES, DEFAULT_MAX_PASSES);
     }
 
     public AutoTuneRequest sanitized() {

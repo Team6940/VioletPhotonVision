@@ -129,7 +129,8 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
                     case "isDriverMode" -> parentModule.setDriverMode((Boolean) newPropValue);
                     case "rawCameraProperty" -> {
                         var pair = (Pair<String, Integer>) newPropValue;
-                        parentModule.visionSource
+                        parentModule
+                                .visionSource
                                 .getSettables()
                                 .setRawProperty(pair.getFirst(), pair.getSecond());
                         parentModule.saveAndBroadcastAll();

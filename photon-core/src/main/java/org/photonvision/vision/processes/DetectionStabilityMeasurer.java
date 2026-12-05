@@ -29,11 +29,13 @@ import org.photonvision.vision.pipeline.result.CVPipelineResult;
  * Accumulates detection counts over a user-started measurement window and reports detections per
  * frame (DpF).
  *
- * <p>This has to live in the backend: results only reach the UI at 10 Hz, so counting in the browser
- * would silently miss frames.
+ * <p>This has to live in the backend: results only reach the UI at 10 Hz, so counting in the
+ * browser would silently miss frames.
  */
 public class DetectionStabilityMeasurer implements CVPipelineResultConsumer {
-    /** Push interim numbers to the UI at this rate; the user-visible value rarely changes faster. */
+    /**
+     * Push interim numbers to the UI at this rate; the user-visible value rarely changes faster.
+     */
     private static final long UPDATE_PERIOD_MS = 1000 / 5;
 
     private final String uniqueName;

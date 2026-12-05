@@ -21,9 +21,9 @@ import io.avaje.jsonb.Json;
 import org.wpilib.vision.camera.VideoProperty;
 
 /**
- * A camera control that the device exposes but that PhotonVision has no dedicated setting for. These
- * are surfaced verbatim so users can reach driver-specific controls (sharpness, gamma, backlight
- * compensation, ...) without us having to model each one.
+ * A camera control that the device exposes but that PhotonVision has no dedicated setting for.
+ * These are surfaced verbatim so users can reach driver-specific controls (sharpness, gamma,
+ * backlight compensation, ...) without us having to model each one.
  */
 @Json
 public class UICameraRawProperty {

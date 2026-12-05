@@ -284,7 +284,8 @@ public class VisionModule implements AutoCloseable {
                     fps = mode.fps;
                 }
             } catch (Exception e) {
-                logger.warn("Could not read video mode for preview streaming, using defaults: " + e);
+                logger.warn(
+                        "Could not read video mode for preview streaming, using defaults: " + e);
                 width = preview.width;
                 height = preview.height;
                 fps = preview.fps;
