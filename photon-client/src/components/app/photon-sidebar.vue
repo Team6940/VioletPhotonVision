@@ -12,6 +12,7 @@ import { useCustomBreakpoints } from "@/lib/Breakpoints";
 import IconDashboard from "~icons/mdi/view-dashboard";
 import IconCog from "~icons/mdi/cog";
 import IconCamera from "~icons/mdi/camera";
+import IconChartTimeline from "~icons/mdi/chart-timeline-variant-shimmer";
 import IconBookshelf from "~icons/mdi/bookshelf";
 import IconSwapHorizontalBold from "~icons/mdi/swap-horizontal-bold";
 import IconChevronLeft from "~icons/mdi/chevron-left";
@@ -50,6 +51,7 @@ const navItems = [
   { title: "Dashboard", to: "/dashboard", icon: IconDashboard },
   { title: "Settings", to: "/settings", icon: IconCog },
   { title: "Camera", to: "/cameras", icon: IconCamera },
+  { title: "Quality", to: "/quality", icon: IconChartTimeline },
   { title: "Documentation", to: "/docs", icon: IconBookshelf }
 ];
 

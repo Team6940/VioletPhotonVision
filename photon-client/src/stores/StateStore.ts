@@ -5,6 +5,8 @@ import type { AutoReconnectingWebsocket } from "@/lib/AutoReconnectingWebsocket"
 import type { MultitagResult, PipelineResult } from "@/types/PhotonTrackingTypes";
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
 import type {
+  AutoTuneProgress,
+  DetectionStabilityState,
   WebsocketCalibrationData,
   WebsocketLogMessage,
   WebsocketNTUpdate,
@@ -35,6 +37,12 @@ interface StateStore {
   // Key is a string, although often used as an index, because we need to reference using the camera unique name at times.
   backendResults: Record<string, PipelineResult>;
   multitagResultBuffer: Record<string, MultitagResult[]>;
+
+  // Keyed by camera unique name. Absent until that camera has run a measurement.
+  detectionStability: Record<string, DetectionStabilityState>;
+
+  // Keyed by camera unique name. Absent until Auto Tune has been used on that camera.
+  autoTuneProgress: Record<string, AutoTuneProgress>;
 
   colorPickingMode: boolean;
 
@@ -89,6 +97,8 @@ export const useStateStore = defineStore("state", {
         }
       },
       multitagResultBuffer: {},
+      detectionStability: {},
+      autoTuneProgress: {},
 
       colorPickingMode: false,
 
@@ -145,6 +155,47 @@ export const useStateStore = defineStore("state", {
         address: data.address,
         clients: data.clients
       };
+    },
+    updateDetectionStabilityFromWebsocket(data: Record<string, DetectionStabilityState>) {
+      this.detectionStability = {
+        ...this.detectionStability,
+        ...data
+      };
+    },
+    updateAutoTuneProgressFromWebsocket(data: Record<string, AutoTuneProgress>) {
+      this.autoTuneProgress = {
+        ...this.autoTuneProgress,
+        ...data
+      };
+    },
+    sendStabilityCommand(command: "start" | "stop" | "reset", cameraUniqueName: string) {
+      const payload: Record<string, unknown> = { cameraUniqueName };
+      if (command === "start") {
+        payload.startDetectionStability = "";
+      } else if (command === "stop") {
+        payload.stopDetectionStability = "";
+      } else {
+        payload.resetDetectionStability = "";
+      }
+      this.websocket?.send(payload);
+    },
+    sendAutoTuneRequest(request: {
+      weight: number;
+      params: string[];
+      evalFrames: number;
+      maxTotalFrames: number;
+      maxPasses: number;
+    }) {
+      this.websocket?.send({
+        startAutoTune: request,
+        cameraUniqueName: this.currentCameraUniqueName
+      });
+    },
+    sendAutoTuneCancel() {
+      this.websocket?.send({
+        cancelAutoTune: "",
+        cameraUniqueName: this.currentCameraUniqueName
+      });
     },
     updateBackendResultsFromWebsocket(data: WebsocketPipelineResultUpdate) {
       this.backendResults = {

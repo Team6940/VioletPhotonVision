@@ -88,6 +88,15 @@ export const useCameraSettingsStore = defineStore("cameraSettings", {
     maxWhiteBalanceTemp(): number {
       return this.currentCameraSettings.maxWhiteBalanceTemp;
     },
+    gainSupported(): boolean {
+      return this.currentCameraSettings.gainSupported;
+    },
+    minGain(): number {
+      return this.currentCameraSettings.minGain;
+    },
+    maxGain(): number {
+      return this.currentCameraSettings.maxGain;
+    },
     fpsLimit(): number {
       return this.currentCameraSettings.fpsLimit;
     },
@@ -140,6 +149,10 @@ export const useCameraSettingsStore = defineStore("cameraSettings", {
           cameraQuirks: d.cameraQuirks,
           minWhiteBalanceTemp: d.minWhiteBalanceTemp,
           maxWhiteBalanceTemp: d.maxWhiteBalanceTemp,
+          gainSupported: d.gainSupported,
+          minGain: d.minGain,
+          maxGain: d.maxGain,
+          advancedProperties: d.advancedProperties ?? [],
           matchedCameraInfo: d.matchedCameraInfo,
           fpsLimit: d.fpsLimit,
           isEnabled: d.isEnabled,
@@ -225,6 +238,23 @@ export const useCameraSettingsStore = defineStore("cameraSettings", {
       cameraUniqueName: string = useStateStore().currentCameraUniqueName
     ) {
       Object.assign(this.cameras[cameraUniqueName].pipelineSettings, settings);
+    },
+    /**
+     * Set one of the camera's raw driver controls (the ones listed in the Advanced tab).
+     *
+     * @param name the driver's property name, verbatim.
+     * @param value the value to set, in the driver's own units.
+     * @param cameraUniqueName the unique name of the camera.
+     */
+    changeCameraRawProperty(
+      name: string,
+      value: number,
+      cameraUniqueName: string = useStateStore().currentCameraUniqueName
+    ) {
+      useStateStore().websocket?.send({
+        setCameraRawProperty: [name, value],
+        cameraUniqueName: cameraUniqueName
+      });
     },
     /**
      * Change the nickname of the currently selected pipeline of the provided camera.

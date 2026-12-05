@@ -6,6 +6,7 @@ import type { PvTabItem } from "@/components/common/base/pv-tabs.vue";
 
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
 import InputTab from "@/components/dashboard/tabs/InputTab.vue";
+import AdvancedTab from "@/components/dashboard/tabs/AdvancedTab.vue";
 import ThresholdTab from "@/components/dashboard/tabs/ThresholdTab.vue";
 import ContoursTab from "@/components/dashboard/tabs/ContoursTab.vue";
 import AprilTagTab from "@/components/dashboard/tabs/AprilTagTab.vue";
@@ -25,6 +26,7 @@ interface ConfigOption {
 
 const allTabs = Object.freeze({
   inputTab: { tabName: "Input", component: InputTab },
+  advancedTab: { tabName: "Advanced", component: AdvancedTab },
   thresholdTab: { tabName: "Threshold", component: ThresholdTab },
   contoursTab: { tabName: "Contours", component: ContoursTab },
   apriltagTab: { tabName: "AprilTag", component: AprilTagTab },
@@ -49,6 +51,7 @@ const getTabGroups = (): ConfigOption[][] => {
     return [
       [
         allTabs.inputTab,
+        allTabs.advancedTab,
         allTabs.thresholdTab,
         allTabs.contoursTab,
         allTabs.apriltagTab,
@@ -60,7 +63,7 @@ const getTabGroups = (): ConfigOption[][] => {
     ];
   } else if (xxlAndUp.value) {
     return [
-      [allTabs.inputTab],
+      [allTabs.inputTab, allTabs.advancedTab],
       [
         allTabs.thresholdTab,
         allTabs.contoursTab,
@@ -84,11 +87,13 @@ const tabGroups = computed<ConfigOption[][]>(() => {
   const isAruco = useCameraSettingsStore().currentWebsocketPipelineType === WebsocketPipelineType.Aruco;
   const isObjectDetection =
     useCameraSettingsStore().currentWebsocketPipelineType === WebsocketPipelineType.ObjectDetection;
+  const hasAdvancedProperties = (useCameraSettingsStore().currentCameraSettings.advancedProperties ?? []).length > 0;
 
   return getTabGroups()
     .map((tabGroup) =>
       tabGroup.filter(
         (tabConfig) =>
+          !(!hasAdvancedProperties && tabConfig.tabName === "Advanced") && // Hide Advanced unless the camera scanned extra controls
           !(!allow3d && tabConfig.tabName === "3D") && //Filter out 3D tab any time 3D isn't calibrated
           !((!allow3d || isAprilTag || isAruco || isObjectDetection) && tabConfig.tabName === "PnP") && //Filter out the PnP config tab if 3D isn't available, or we're doing AprilTags
           !((isAprilTag || isAruco || isObjectDetection) && tabConfig.tabName === "Threshold") && //Filter out threshold tab if we're doing AprilTags

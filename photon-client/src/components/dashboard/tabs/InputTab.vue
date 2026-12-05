@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
+import AutoTuneCard from "@/components/dashboard/AutoTuneCard.vue";
 import { computed } from "vue";
 import { useSettingsStore } from "@/stores/settings/GeneralSettingsStore";
 import { useStateStore } from "@/stores/StateStore";
@@ -112,12 +113,12 @@ const interactiveCols = computed(() =>
       "
     />
     <pv-slider
-      v-if="useCameraSettingsStore().currentPipelineSettings.cameraGain >= 0"
+      v-if="useCameraSettingsStore().gainSupported"
       v-model="useCameraSettingsStore().currentPipelineSettings.cameraGain"
       label="Camera Gain"
       tooltip="Controls camera gain, similar to brightness"
-      :min="0"
-      :max="100"
+      :min="useCameraSettingsStore().minGain"
+      :max="useCameraSettingsStore().maxGain"
       :slider-cols="interactiveCols"
       @update:modelValue="
         (args: number) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraGain: args }, false)
@@ -216,5 +217,6 @@ const interactiveCols = computed(() =>
           args !== undefined && useCameraSettingsStore().changeCurrentPipelineSetting({ crosshair: args }, false)
       "
     />
+    <AutoTuneCard v-if="!useCameraSettingsStore().isDriverMode" />
   </div>
 </template>

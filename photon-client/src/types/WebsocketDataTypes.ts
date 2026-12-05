@@ -7,6 +7,7 @@ import type {
   NetworkSettings,
   PVCameraInfo,
   QuirkyCamera,
+  StreamPreviewSettings,
   VsmState
 } from "@/types/SettingTypes";
 import type { ActivePipelineSettings } from "@/types/PipelineTypes";
@@ -23,6 +24,49 @@ export interface WebsocketSettingsUpdate {
   lighting: Required<LightingSettings>;
   networkSettings: NetworkSettings;
   field: Field;
+  streamPreview: StreamPreviewSettings;
+}
+
+// Companion to PipelineAutoTuner in Java
+export interface AutoTuneProgress {
+  running: boolean;
+  phase: "IDLE" | "BASELINE" | "EVAL" | "DONE";
+  /** Which objective the current stage is optimising. */
+  objective: "DPF" | "FOCUS" | "WEIGHTED";
+  /** 1-based index of the current stage. */
+  stageIndex: number;
+  stageCount: number;
+  currentParam: string;
+  candidateValue: number;
+  bestObjective: number;
+  framesUsed: number;
+  maxFrames: number;
+  pass: number;
+  maxPasses: number;
+  currentValues: Record<string, number>;
+}
+
+// Companion to DetectionStabilityMeasurer in Java
+export interface DetectionStabilityState {
+  running: boolean;
+  frameCount: number;
+  totalDetections: number;
+  /** Total detections divided by total frames. */
+  detectedPerFrame: number;
+  /** Tag ID to fraction of frames in which that tag was detected. */
+  perTag: Record<number, number>;
+}
+
+// Companion to UICameraRawProperty in Java: a driver control with no dedicated PhotonVision setting
+export interface UiCameraRawProperty {
+  name: string;
+  kind: "BOOLEAN" | "INTEGER" | "ENUM" | "STRING" | "NONE";
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  value: number;
+  choices: string[];
 }
 
 export interface WebsocketNumberPair {
@@ -63,6 +107,10 @@ export interface WebsocketCameraSettingsUpdate {
   maxExposureRaw: number;
   minWhiteBalanceTemp: number;
   maxWhiteBalanceTemp: number;
+  gainSupported: boolean;
+  minGain: number;
+  maxGain: number;
+  advancedProperties: UiCameraRawProperty[];
   matchedCameraInfo: PVCameraInfo;
   fpsLimit: number;
   isEnabled: boolean;
@@ -108,6 +156,8 @@ export interface IncomingWebsocketData {
   cameraUniqueName?: string; // Sent when mutating pipeline settings to check against currently active
   calibrationData?: WebsocketCalibrationData;
   visionSourceManager?: VsmState;
+  detectionStability?: Record<string, DetectionStabilityState>;
+  autoTuneProgress?: Record<string, AutoTuneProgress>;
 }
 
 export enum WebsocketPipelineType {

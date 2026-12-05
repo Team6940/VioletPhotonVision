@@ -1,6 +1,6 @@
 import { type ActivePipelineSettings, DefaultAprilTagPipelineSettings } from "@/types/PipelineTypes";
 import type { Pose3d } from "@/types/PhotonTrackingTypes";
-import type { WebsocketCameraSettingsUpdate } from "./WebsocketDataTypes";
+import type { WebsocketCameraSettingsUpdate, UiCameraRawProperty } from "./WebsocketDataTypes";
 import { reactive } from "vue";
 
 export interface GeneralSettings {
@@ -113,6 +113,27 @@ export interface LightingSettings {
   supported: boolean;
   brightness: number;
 }
+
+/**
+ * Size and rate of the dashboard's MJPEG preview. Independent of the per-pipeline streaming frame
+ * divisor: that one trades detection resolution for processing speed, this one only affects the
+ * browser preview.
+ */
+export interface StreamPreviewSettings {
+  width: number;
+  height: number;
+  /** 0 means unlimited. */
+  fps: number;
+  /** Follow the camera's configured input resolution and frame rate instead. */
+  followInputResolution: boolean;
+}
+
+export const DefaultStreamPreviewSettings: StreamPreviewSettings = {
+  width: 340,
+  height: 200,
+  fps: 10,
+  followInputResolution: false
+};
 
 export enum LogLevel {
   ERROR = 0,
@@ -262,6 +283,14 @@ export interface UiCameraConfiguration {
 
   minWhiteBalanceTemp: number;
   maxWhiteBalanceTemp: number;
+
+  // Whether this camera exposes a gain control, and if so the driver-reported bounds
+  gainSupported: boolean;
+  minGain: number;
+  maxGain: number;
+
+  // Driver controls with no dedicated PhotonVision setting, surfaced in the Advanced tab
+  advancedProperties: UiCameraRawProperty[];
 
   fpsLimit: number;
   isEnabled: boolean;
@@ -426,6 +455,10 @@ export const PlaceholderCameraSettings: UiCameraConfiguration = reactive({
   maxExposureRaw: 100,
   minWhiteBalanceTemp: 2000,
   maxWhiteBalanceTemp: 10000,
+  gainSupported: false,
+  minGain: 0,
+  maxGain: 100,
+  advancedProperties: [],
   matchedCameraInfo: {
     type: PVFileCamera,
     name: "Foobar",

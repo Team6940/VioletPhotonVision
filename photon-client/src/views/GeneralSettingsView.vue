@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LEDControlCard from "@/components/settings/LEDControlCard.vue";
+import StreamPreviewCard from "@/components/settings/StreamPreviewCard.vue";
 import { useSettingsStore } from "@/stores/settings/GeneralSettingsStore";
 </script>
 
@@ -7,6 +8,7 @@ import { useSettingsStore } from "@/stores/settings/GeneralSettingsStore";
   <div class="p-3">
     <DeviceCard />
     <GlobalSettingsCard />
+    <StreamPreviewCard />
     <ObjectDetectionCard v-if="useSettingsStore().general.supportedBackends.length > 0" />
     <LEDControlCard v-if="useSettingsStore().lighting.supported" />
     <Suspense>

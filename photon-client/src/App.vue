@@ -38,6 +38,12 @@ if (!is_demo) {
       if (data.updatePipelineResult !== undefined) {
         useStateStore().updateBackendResultsFromWebsocket(data.updatePipelineResult);
       }
+      if (data.detectionStability !== undefined) {
+        useStateStore().updateDetectionStabilityFromWebsocket(data.detectionStability);
+      }
+      if (data.autoTuneProgress !== undefined) {
+        useStateStore().updateAutoTuneProgressFromWebsocket(data.autoTuneProgress);
+      }
       if (data.mutatePipelineSettings !== undefined && data.cameraUniqueName !== undefined) {
         useCameraSettingsStore().changePipelineSettingsInStore(data.mutatePipelineSettings, data.cameraUniqueName);
       }

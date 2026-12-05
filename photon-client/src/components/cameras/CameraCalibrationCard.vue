@@ -831,12 +831,12 @@ const updateCameraBlueGain = (value: number) => {
             @update:modelValue="updateCameraBrightness"
           />
           <pv-slider
-            v-if="useCameraSettingsStore().currentPipelineSettings.cameraGain >= 0"
+            v-if="useCameraSettingsStore().gainSupported"
             v-model="useCameraSettingsStore().currentPipelineSettings.cameraGain"
             label="Camera Gain"
             tooltip="Controls camera gain, similar to brightness"
-            :min="0"
-            :max="100"
+            :min="useCameraSettingsStore().minGain"
+            :max="useCameraSettingsStore().maxGain"
             :slider-cols="8"
             @update:modelValue="updateCameraGain"
           />

@@ -4,9 +4,10 @@ import type {
   GeneralSettings,
   LightingSettings,
   MetricData,
-  NetworkSettings
+  NetworkSettings,
+  StreamPreviewSettings
 } from "@/types/SettingTypes";
-import { NetworkConnectionType } from "@/types/SettingTypes";
+import { DefaultStreamPreviewSettings, NetworkConnectionType } from "@/types/SettingTypes";
 import { useStateStore } from "@/stores/StateStore";
 import axios from "axios";
 import type { WebsocketSettingsUpdate } from "@/types/WebsocketDataTypes";
@@ -19,6 +20,7 @@ interface GeneralSettingsStore {
   lighting: LightingSettings;
   metrics: MetricData;
   currentFieldLayout: Field;
+  streamPreview: StreamPreviewSettings;
 }
 
 interface MetricsEntry {
@@ -117,6 +119,7 @@ export const useSettingsStore = defineStore("settings", {
       sentBitRate: undefined,
       recvBitRate: undefined
     },
+    streamPreview: DefaultStreamPreviewSettings,
     currentFieldLayout: {
       "field-dimensions": {
         length: 16.4592,
@@ -175,9 +178,15 @@ export const useSettingsStore = defineStore("settings", {
         "field-dimensions": data.field["field-dimensions"],
         "field-tags": data.field["field-tags"]
       };
+      if (data.streamPreview) {
+        this.streamPreview = data.streamPreview;
+      }
     },
     updateGeneralSettings(payload: Required<ConfigurableNetworkSettings>) {
       return axios.post("settings/general", payload);
+    },
+    updateStreamPreviewSettings(payload: StreamPreviewSettings) {
+      return axios.post("settings/streamPreview", payload);
     },
     /**
      * Modify the brightness of the LEDs.
