@@ -122,9 +122,11 @@ robot_ns = capture_monotonic_ns + offset_ns
 
 顺序固定：**DFL 解码 → 置信度过滤 → NMS → 反 letterbox**。
 
-- 输入张量约定见 `PoseDflDecoder`（本仓库已实现的 Java 参考版本，可直接照搬成 numpy）
-- 反 letterbox 必须复刻 PhotonVision 的语义：`Letterbox.letterbox(in, out, inputSize, GRAY)` 的 `r`、`dx`、`dy`（`vision/objects/Letterbox.java`）
+- 输入张量约定见本方案早先的 Java 参考实现（已删除，仅作思路）；numpy 版本要自己写，因为 rknnlite 返回的是**原始张量**，不是 ultralytics 的结果对象
+- **反 letterbox 的精确公式可以直接参照 `violet-vision` 的 `perception/inference.py`**（`CompletePosePredictor.construct_result`，约 4 行）：那里写死了 PhotonVision 同款的取整约定 `round(... - 0.1)`，这正是亚像素误差最容易差一位的地方，不要自己重推
 - **输出坐标一律是原始图像像素**，消费端不再做几何换算
+
+> **不能直接复用的是推理调用本身。** `perception/inference.py` 依赖 `ultralytics` 的 `PosePredictor` 与 torch，而板上走 rknnlite 只有裸张量——所以 DFL 解码与关键点解码必须自己实现。能复用的只有上面那条反变换公式，以及类别/关键点约定。
 
 ### 4.5 模型与量化（INT8）
 
@@ -214,6 +216,19 @@ PhotonVision 已有一份相机注册表（`NetworkTablesManager.java:250-291`�
 header: "VVP1" | sequence u64 | capture_ts_ns u64
 record: class_id u8 | conf f32 | box 4×f32 | kpt 4×(x, y, vis) 12×f32
 ```
+
+**类别与关键点约定**（取自 `violet-vision` 的 `perception/dataset.py`）：
+
+```
+CLASSES     = ("robot_red", "robot_blue", "coral", "algae", "non_pickup")
+KEYPOINTS   = 4
+MISSING_POINT = (0, 0, 0)
+```
+
+- 模型一律输出 **4 个关键点**，所以定长 `12×f32` 是对的
+- **缺失的关键点编码为 `(0, 0, 0)`**，即 `vis = 0`。消费端必须靠 `vis` 判断有效性，**不能靠坐标判零**——否则「像素 (0,0) 处的有效点」会被误判为缺失
+- `coral` 在某些模型上只训练了 2 个端点（运行时 `coral_endpoints_trained=False`），另两个槽位就是 `(0,0,0)`
+- `non_pickup` 是训练用的辅助类，融合前会被过滤掉，但**类别索引必须保留在协议里**，否则其余类别的索引会错位
 
 `capture_ts_ns` 必须是**机器人时基**。topic 名带 `v1`，格式变更就换 `v2` 并行一段时间。
 
