@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
 import org.photonvision.common.dataflow.CVPipelineResultConsumer;
 import org.photonvision.common.dataflow.DataChangeService;
 import org.photonvision.common.dataflow.events.OutgoingUIEvent;
@@ -32,6 +34,7 @@ import org.photonvision.vision.pipeline.AprilTagPipelineSettings;
 import org.photonvision.vision.pipeline.CVPipelineSettings;
 import org.photonvision.vision.pipeline.result.CVPipelineResult;
 import org.photonvision.vision.processes.VisionSourceSettables;
+
 
 /**
  * Hill-climbs pipeline parameters over a three-stage schedule.
@@ -48,10 +51,22 @@ import org.photonvision.vision.processes.VisionSourceSettables;
  *   <li><b>DpF only</b> -- squeeze detection settings.
  * </ol>
  *
- * <p>Within each stage it is a greedy coordinate descent rather than a real gradient method: for
- * each parameter in turn we probe one direction, keep stepping while the objective improves, then
- * try the other direction, halving the step when it stops helping. That keeps it robust against a
- * discrete, noisy objective -- detection counts are not differentiable.
+ * <p>Each parameter is searched in two passes. A coarse pass samples the whole range evenly, so the
+ * fine pass starts somewhere sensible instead of walking in from wherever the user happened to
+ * leave the slider. The fine pass then probes both directions at the current step, follows
+ * whichever one gained more, keeps going while it keeps gaining, and shrinks the step by a constant
+ * factor when neither direction helps. The step shrinks until it is below the parameter's minimum
+ * step, so the search anneals onto the peak rather than hopping around it.
+ *
+ * <p>That two-pass shape is what keeps it usable on a discrete, noisy objective: detection counts
+ * are not differentiable, and a single-sided hill climb on a noisy plateau happily wanders off.
+ *
+ * <p>The sharpness signal itself is never used raw. Variance of the Laplacian rises as an image
+ * gets darker or noisier, so maximising it walks exposure down to its minimum and gain up to its
+ * maximum -- the classic way contrast-detection autofocus gets fooled. It is therefore divided by
+ * the frame's own mean intensity, and frames outside a usable exposure band score zero. That
+ * mirrors what a camera does: auto-exposure settles the brightness first, and focus hunting then
+ * runs at a fixed exposure instead of trading sharpness against darkness.
  *
  * <p>{@link #accept} runs on the vision thread, once per frame, so it can mutate the live settings
  * object directly; the pipeline picks the new values up on the following frame.
@@ -61,6 +76,21 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
 
     /** Objective improvements smaller than this are treated as noise. */
     private static final double IMPROVEMENT_EPSILON = 1e-3;
+
+    /** How many values the coarse pass samples across a parameter's range. */
+    private static final int COARSE_SAMPLES = 5;
+
+    /** Step multiplier applied when neither direction improves. */
+    private static final double STEP_DECAY = 0.5;
+
+    /** Mean luminance (0-255) a sharpness-based search is willing to trust. */
+    private static final double LUMA_TARGET = 118;
+
+    /** Within this distance of the target, sharpness gets full credit. */
+    private static final double LUMA_FULL_CREDIT = 25;
+
+    /** At or beyond this distance from the target, sharpness gets no credit at all. */
+    private static final double LUMA_ZERO_CREDIT = 60;
 
     private static final long UPDATE_PERIOD_MS = 1000 / 5;
 
@@ -109,11 +139,24 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
     private long stageFramesUsed;
     private long stageFrameBudget = 1;
 
+    /** Which part of a parameter's search the next evaluation belongs to. */
+    private enum SearchStep {
+        COARSE,
+        PLUS,
+        MINUS
+    }
+
     // Search state
     private Phase phase = Phase.IDLE;
+    private SearchStep searchStep = SearchStep.COARSE;
     private int passIdx;
     private int paramIdx;
-    private int dirIdx;
+    private double[] coarseValues = new double[0];
+    private int coarseIdx;
+    private double plusValue;
+    private double plusScore;
+    private double minusValue;
+    private double minusScore;
     private double step;
     private double paramBestValue;
     private double paramBestScore;
@@ -258,6 +301,9 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
 
         passIdx = 0;
         paramIdx = 0;
+        searchStep = SearchStep.COARSE;
+        coarseValues = new double[0];
+        coarseIdx = 0;
         stageFramesUsed = 0;
         stageFrameBudget =
                 Math.max(
@@ -322,15 +368,17 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
                             + score);
 
             beginParam(0);
-        } else if (score > paramBestScore + IMPROVEMENT_EPSILON) {
-            paramBestScore = score;
-            paramBestValue = candidateValue;
-            if (score > bestScore) bestScore = score;
-            // Keep climbing in the same direction with the same step
-            pickCandidate();
+        } else if (searchStep == SearchStep.COARSE) {
+            recordIfBetter(score, candidateValue);
+            applyNextCoarseSample();
+        } else if (searchStep == SearchStep.PLUS) {
+            plusScore = score;
+            plusValue = candidateValue;
+            applyMinusProbe();
         } else {
-            step /= 2;
-            pickCandidate();
+            minusScore = score;
+            minusValue = candidateValue;
+            pickDirection();
         }
 
         broadcastProgressIfDue();
@@ -347,56 +395,138 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
         }
 
         paramIdx = idx;
-        dirIdx = 0;
         var param = catalog.get(paramIdx);
-        step = param.initialStep();
         // Whatever is currently committed *is* the best known configuration
         paramBestValue = getValue(param);
         paramBestScore = bestScore;
+        step = param.initialStep();
+        coarseValues = coarseGrid(param);
+        coarseIdx = 0;
+        searchStep = SearchStep.COARSE;
 
-        pickCandidate();
+        applyNextCoarseSample();
     }
 
-    private void pickCandidate() {
+    /**
+     * First pass: an even spread across the whole range, so the fine pass starts near the peak
+     * instead of walking there from the user's current value one step at a time.
+     */
+    private double[] coarseGrid(AutoTuneParam param) {
+        if (param.type() == AutoTuneParam.ParamType.BOOLEAN) {
+            return new double[] {1, 0};
+        }
+
+        double[] grid = new double[COARSE_SAMPLES];
+        for (int i = 0; i < COARSE_SAMPLES; i++) {
+            double t = (double) i / (COARSE_SAMPLES - 1);
+            grid[i] = clampAndRound(param, param.min() + t * (param.max() - param.min()));
+        }
+        return grid;
+    }
+
+    private void applyNextCoarseSample() {
         var param = catalog.get(paramIdx);
 
-        for (int guard = 0; guard < 64; guard++) {
-            if (step < param.minStep() - 1e-9) {
-                if (dirIdx == 0) {
-                    // Exhausted this direction; commit the best and try the other way
-                    setValue(param, paramBestValue);
-                    dirIdx = 1;
-                    step = param.initialStep();
-                    continue;
-                }
-
-                // Both directions exhausted for this parameter; lock in and move on
-                setValue(param, paramBestValue);
-                commitCurrentParam();
-                beginParam(paramIdx + 1);
-                return;
-            }
-
-            double direction = dirIdx == 0 ? 1 : -1;
-            double candidate = clampAndRound(param, paramBestValue + direction * step);
-
-            if (Math.abs(candidate - paramBestValue) < 1e-9) {
-                // Clamped to where we already are -- a smaller step might still move us
-                step /= 2;
-                continue;
-            }
+        while (coarseIdx < coarseValues.length) {
+            double candidate = coarseValues[coarseIdx++];
+            // No point re-measuring the value we are already on
+            if (Math.abs(candidate - getValue(param)) < 1e-9) continue;
 
             candidateValue = candidate;
             setValue(param, candidate);
-            phase = Phase.EVAL;
-            evalCount = 0;
-            evalDpf = 0;
-            evalFocus = 0;
+            startEvaluation();
             return;
         }
 
-        logger.warn("Auto tune gave up on parameter " + param.name() + " after too many attempts");
+        beginAscent();
+    }
+
+    /** Second pass: climb from the best coarse sample until the step has annealed away. */
+    private void beginAscent() {
+        var param = catalog.get(paramIdx);
         setValue(param, paramBestValue);
+        step = param.initialStep();
+        probePlus();
+    }
+
+    private void probePlus() {
+        var param = catalog.get(paramIdx);
+
+        if (step < param.minStep() - 1e-9) {
+            finishParam();
+            return;
+        }
+
+        double candidate = clampAndRound(param, paramBestValue + step);
+        if (Math.abs(candidate - paramBestValue) < 1e-9) {
+            // Already at the top of the range; the other side may still improve
+            plusScore = Double.NEGATIVE_INFINITY;
+            plusValue = paramBestValue;
+            applyMinusProbe();
+            return;
+        }
+
+        candidateValue = candidate;
+        setValue(param, candidate);
+        searchStep = SearchStep.PLUS;
+        startEvaluation();
+    }
+
+    private void applyMinusProbe() {
+        var param = catalog.get(paramIdx);
+        double candidate = clampAndRound(param, paramBestValue - step);
+
+        if (Math.abs(candidate - paramBestValue) < 1e-9) {
+            // Nothing to gain on that side either; let pickDirection() decide
+            minusScore = Double.NEGATIVE_INFINITY;
+            minusValue = paramBestValue;
+            pickDirection();
+            return;
+        }
+
+        candidateValue = candidate;
+        setValue(param, candidate);
+        searchStep = SearchStep.MINUS;
+        startEvaluation();
+    }
+
+    private void pickDirection() {
+        var param = catalog.get(paramIdx);
+        boolean plusWon = plusScore >= minusScore;
+        double winnerScore = plusWon ? plusScore : minusScore;
+        double winnerValue = plusWon ? plusValue : minusValue;
+
+        if (winnerScore > paramBestScore + IMPROVEMENT_EPSILON) {
+            // Follow whichever direction gained more, still at the current step
+            recordIfBetter(winnerScore, winnerValue);
+            setValue(param, paramBestValue);
+            probePlus();
+            return;
+        }
+
+        // Neither side helped: shrink the step and retry from the best point so far
+        setValue(param, paramBestValue);
+        step *= STEP_DECAY;
+        probePlus();
+    }
+
+    /** Keep the best value seen for this parameter, and the best overall score for the stage. */
+    private void recordIfBetter(double score, double value) {
+        if (score > paramBestScore + IMPROVEMENT_EPSILON) {
+            paramBestScore = score;
+            paramBestValue = value;
+        }
+        if (score > bestScore) bestScore = score;
+    }
+
+    private void startEvaluation() {
+        phase = Phase.EVAL;
+        evalCount = 0;
+        evalDpf = 0;
+        evalFocus = 0;
+    }
+
+    private void finishParam() {
         commitCurrentParam();
         beginParam(paramIdx + 1);
     }
@@ -404,7 +534,9 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
     /** Record the current parameter's best value as confirmed, so later stages build on it. */
     private void commitCurrentParam() {
         if (paramIdx < catalog.size()) {
-            committedValues.put(catalog.get(paramIdx).name(), paramBestValue);
+            var param = catalog.get(paramIdx);
+            setValue(param, paramBestValue);
+            committedValues.put(param.name(), paramBestValue);
         }
     }
 
@@ -497,8 +629,16 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
     }
 
     /**
-     * Variance of the Laplacian of the raw input frame -- the same metric the Focus pipeline shows.
-     * Allocates a Mat per call, so the intermediate must be released immediately.
+     * Sharpness of the raw input frame, normalised so it can be compared across exposures.
+     *
+     * <p>Raw variance of the Laplacian is not usable as an exposure objective: it grows as the
+     * image gets darker or noisier, so maximising it drives exposure to its minimum and gain to its
+     * maximum. Contrast-detection autofocus avoids this by dividing the high-frequency energy by
+     * the image's own intensity (brightness-invariant sharpness) and by only trusting frames that
+     * sit in a usable exposure band -- the same guard an auto-exposure loop gives it in a real
+     * camera, where AE converges first and focus hunting happens afterwards at a fixed exposure.
+     *
+     * <p>Allocates a Mat per call, so the intermediate must be released immediately.
      */
     private double computeFocus(CVPipelineResult result) {
         try {
@@ -509,7 +649,7 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
             if (pipeResult == null || pipeResult.output == null) return 0;
 
             try {
-                return pipeResult.output.variance;
+                return scoredSharpness(pipeResult.output.variance, mat);
             } finally {
                 if (pipeResult.output.frame != null) pipeResult.output.frame.release();
             }
@@ -517,6 +657,38 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
             logger.debug("Could not compute focus score during auto tune: " + e);
             return 0;
         }
+    }
+
+    /**
+     * Brightness-normalised sharpness, zeroed outside the exposure band. Package-private for tests.
+     */
+    static double scoredSharpness(double laplacianVariance, Mat mat) {
+        double mean = meanLuma(mat);
+        if (mean < 1) return 0;
+
+        double normalised = laplacianVariance / (mean * mean);
+        return normalised * lumaGate(mean);
+    }
+
+    /**
+     * Full credit inside {@link #LUMA_FULL_CREDIT} of {@link #LUMA_TARGET}, ramping to zero at
+     * {@link #LUMA_ZERO_CREDIT}. Without this the darkest search candidate always wins the
+     * sharpness test.
+     */
+    static double lumaGate(double meanLuma) {
+        double delta = Math.abs(meanLuma - LUMA_TARGET);
+        return Math.clamp(
+                (LUMA_ZERO_CREDIT - delta) / (LUMA_ZERO_CREDIT - LUMA_FULL_CREDIT), 0.0, 1.0);
+    }
+
+    static double meanLuma(Mat mat) {
+        var mean = Core.mean(mat);
+        int channels = Math.clamp(mat.channels(), 1, 3);
+        if (channels == 1) return mean.val[0];
+
+        double sum = 0;
+        for (int i = 0; i < channels; i++) sum += mean.val[i];
+        return sum / channels;
     }
 
     // ----------------------------------------------------------------- catalog

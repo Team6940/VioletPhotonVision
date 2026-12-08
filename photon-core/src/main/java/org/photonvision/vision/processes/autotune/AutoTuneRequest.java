@@ -37,8 +37,8 @@ import java.util.List;
 public record AutoTuneRequest(
         double weight, List<String> params, int evalFrames, int maxTotalFrames, int maxPasses) {
 
-    public static final int DEFAULT_EVAL_FRAMES = 20;
-    public static final int DEFAULT_MAX_TOTAL_FRAMES = 2000;
+    public static final int DEFAULT_EVAL_FRAMES = 10;
+    public static final int DEFAULT_MAX_TOTAL_FRAMES = 6000;
     public static final int DEFAULT_MAX_PASSES = 1;
 
     public static AutoTuneRequest defaults() {
