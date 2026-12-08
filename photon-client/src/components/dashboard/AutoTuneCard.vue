@@ -5,10 +5,12 @@ import IconProgressClock from "~icons/mdi/progress-clock";
 import { useStateStore } from "@/stores/StateStore";
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
 import { WebsocketPipelineType } from "@/types/WebsocketDataTypes";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 
 const weight = ref(0.5);
-const evalFrames = ref(20);
+const evalFrames = ref(10);
+// Opt-in: nothing is tuned until the user ticks it, so an accidental run never touches camera
+// controls or pipeline settings the user did not ask about.
 const selected = ref<string[]>([]);
 
 const progress = computed(() => useStateStore().autoTuneProgress[useStateStore().currentCameraUniqueName]);
@@ -63,18 +65,16 @@ const availableParams = computed<TunableParam[]>(() => {
   return ret;
 });
 
-watch(
-  availableParams,
-  (params) => {
-    // Drop selections that no longer apply when the pipeline type changes
-    const names = params.map((p) => p.name);
-    selected.value = selected.value.filter((name) => names.includes(name));
-  },
-  { immediate: true }
+const allSelected = computed(
+  () => availableParams.value.length > 0 && selected.value.length === availableParams.value.length
 );
 
 const toggle = (name: string) => {
   selected.value = selected.value.includes(name) ? selected.value.filter((n) => n !== name) : [...selected.value, name];
+};
+
+const toggleAll = () => {
+  selected.value = allSelected.value ? [] : availableParams.value.map((p) => p.name);
 };
 
 const stageIcon = (index: number) => {
@@ -88,7 +88,7 @@ const start = () => {
     weight: weight.value,
     params: selected.value,
     evalFrames: evalFrames.value,
-    maxTotalFrames: 2000,
+    maxTotalFrames: 6000,
     maxPasses: 1
   });
 };
@@ -146,7 +146,16 @@ const cancel = () => useStateStore().sendAutoTuneCancel();
       :slider-cols="8"
     />
 
-    <div class="pb-1 text-sm font-semibold">Parameters to adjust</div>
+    <div class="flex items-baseline justify-between pb-1">
+      <div class="text-sm font-semibold">Parameters to adjust</div>
+      <pv-button variant="text" :disabled="running" @click="toggleAll">
+        {{ allSelected ? "Clear all" : "Select all" }}
+      </pv-button>
+    </div>
+    <div class="text-pv-on-background/60 pb-2 text-xs">
+      Click a parameter to tick it. Only ticked parameters are read or written, so an unticked camera control is never
+      touched. {{ selected.length }} of {{ availableParams.length }} selected.
+    </div>
     <div class="flex flex-wrap gap-2">
       <pv-chip
         v-for="param in availableParams"
