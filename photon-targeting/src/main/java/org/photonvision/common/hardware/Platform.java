@@ -17,13 +17,14 @@
 
 package org.photonvision.common.hardware;
 
+import org.photonvision.jni.CombinedRuntimeLoader;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.function.Supplier;
-import org.photonvision.jni.CombinedRuntimeLoader;
 
 @SuppressWarnings({"unused", "doclint"})
 public enum Platform {
@@ -69,10 +70,10 @@ public enum Platform {
             false,
             OSType.LINUX,
             true), // ODROID C2, N2
+    MACOS("Mac OS", Platform::getUnknownModel, false, OSType.MACOS, true),
 
     // Completely unsupported
     WINDOWS_32("Windows x86", Platform::getUnknownModel, false, OSType.WINDOWS, false),
-    MACOS("Mac OS", Platform::getUnknownModel, false, OSType.MACOS, false),
     LINUX_ARM32(
             "Linux ARM32",
             Platform::getUnknownModel,
@@ -165,6 +166,8 @@ public enum Platform {
                 return "winx86-64";
             case "/linux/arm64/":
                 return "linuxarm64";
+            case "/osx/universal/":
+                return "aarch64".equals(System.getProperty("os.arch")) ? "macarm64" : "macx86-64";
             default:
                 return "";
         }
