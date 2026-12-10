@@ -694,44 +694,7 @@ public class PipelineAutoTuner implements CVPipelineResultConsumer {
     // ----------------------------------------------------------------- catalog
 
     private void resolveCatalog() {
-        List<AutoTuneParam> available = AutoTuneParam.forPipeline(settings);
-
-        for (var param : available) {
-            if (!request.params().isEmpty() && !request.params().contains(param.name())) continue;
-
-            if (param.name().equals("cameraGain")) {
-                // Only offer gain when the camera actually has one (a negative value is the
-                // "unsupported" sentinel the settings use)
-                if (!settables.hasGainControl() && advancedSettings.cameraGain < 0) {
-                    continue;
-                }
-                double min = settables.getMinGain();
-                double max = settables.getMaxGain();
-                catalog.add(
-                        new AutoTuneParam(
-                                param.name(),
-                                param.type(),
-                                min,
-                                max,
-                                Math.max(1, (max - min) / 10),
-                                Math.max(1, (max - min) / 50),
-                                true));
-            } else if (param.name().equals("cameraExposureRaw")) {
-                double min = settables.getMinExposureRaw();
-                double max = settables.getMaxExposureRaw();
-                catalog.add(
-                        new AutoTuneParam(
-                                param.name(),
-                                param.type(),
-                                min,
-                                max,
-                                Math.max(1, (max - min) / 10),
-                                Math.max(1, (max - min) / 50),
-                                true));
-            } else {
-                catalog.add(param);
-            }
-        }
+        catalog.addAll(AutoTuneParam.resolve(settings, settables, request.params()));
     }
 
     // ---------------------------------------------------------------- progress

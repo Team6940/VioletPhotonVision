@@ -22,6 +22,7 @@ import java.util.List;
 import org.photonvision.vision.pipeline.AdvancedPipelineSettings;
 import org.photonvision.vision.pipeline.AprilTagPipelineSettings;
 import org.photonvision.vision.pipeline.CVPipelineSettings;
+import org.photonvision.vision.processes.VisionSourceSettables;
 
 /**
  * What Auto Tune is allowed to move, and by how much.
@@ -71,5 +72,58 @@ public record AutoTuneParam(
         }
 
         return ret;
+    }
+
+    /**
+     * The catalogue with everything resolved that only the running system knows: the driver's real
+     * gain and exposure ranges, and whether this camera has a gain control at all.
+     *
+     * <p>This is the single source of truth for both the tuner and what the UI is told it may tune,
+     * so the two cannot drift apart.
+     *
+     * @param wanted parameter names to keep; empty keeps everything. Filtering happens first, so a
+     *     caller that only tunes pipeline parameters never has to supply settables.
+     */
+    public static List<AutoTuneParam> resolve(
+            CVPipelineSettings settings, VisionSourceSettables settables, List<String> wanted) {
+        List<AutoTuneParam> ret = new ArrayList<>();
+
+        for (var param : forPipeline(settings)) {
+            if (!wanted.isEmpty() && !wanted.contains(param.name())) continue;
+
+            switch (param.name()) {
+                case "cameraGain" -> {
+                    boolean storedUnsupported =
+                            settings instanceof AdvancedPipelineSettings adv && adv.cameraGain < 0;
+                    if (!settables.hasGainControl() && storedUnsupported) continue;
+                    ret.add(withDriverRange(param, settables.getMinGain(), settables.getMaxGain()));
+                }
+                case "cameraExposureRaw" ->
+                        ret.add(
+                                withDriverRange(
+                                        param,
+                                        settables.getMinExposureRaw(),
+                                        settables.getMaxExposureRaw()));
+                default -> ret.add(param);
+            }
+        }
+
+        return ret;
+    }
+
+    /** Steps are scaled to the driver's range so a coarse pass spans it in a handful of samples. */
+    private static AutoTuneParam withDriverRange(AutoTuneParam param, double min, double max) {
+        double lo = Math.min(min, max);
+        double hi = Math.max(min, max);
+        double span = Math.max(1, hi - lo);
+
+        return new AutoTuneParam(
+                param.name(),
+                param.type(),
+                lo,
+                hi,
+                Math.max(1, span / 10),
+                Math.max(1, span / 50),
+                true);
     }
 }

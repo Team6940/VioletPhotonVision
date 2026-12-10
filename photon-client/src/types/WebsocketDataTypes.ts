@@ -69,6 +69,15 @@ export interface UiCameraRawProperty {
   choices: string[];
 }
 
+/** One parameter Auto Tune may move; the backend decides the list and its bounds. */
+export interface UiAutoTuneParam {
+  name: string;
+  type: "INT" | "DOUBLE" | "BOOLEAN";
+  min: number;
+  max: number;
+  step: number;
+}
+
 export interface WebsocketNumberPair {
   first: number;
   second: number;
@@ -111,6 +120,7 @@ export interface WebsocketCameraSettingsUpdate {
   minGain: number;
   maxGain: number;
   advancedProperties: UiCameraRawProperty[];
+  autoTuneParams: UiAutoTuneParam[];
   matchedCameraInfo: PVCameraInfo;
   fpsLimit: number;
   isEnabled: boolean;

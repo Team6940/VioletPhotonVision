@@ -1,6 +1,6 @@
 import { type ActivePipelineSettings, DefaultAprilTagPipelineSettings } from "@/types/PipelineTypes";
 import type { Pose3d } from "@/types/PhotonTrackingTypes";
-import type { WebsocketCameraSettingsUpdate, UiCameraRawProperty } from "./WebsocketDataTypes";
+import type { WebsocketCameraSettingsUpdate, UiAutoTuneParam, UiCameraRawProperty } from "./WebsocketDataTypes";
 import { reactive } from "vue";
 
 export interface GeneralSettings {
@@ -292,6 +292,9 @@ export interface UiCameraConfiguration {
   // Driver controls with no dedicated PhotonVision setting, surfaced in the Advanced tab
   advancedProperties: UiCameraRawProperty[];
 
+  // Parameters Auto Tune may move for the current pipeline, with driver ranges already resolved
+  autoTuneParams: UiAutoTuneParam[];
+
   fpsLimit: number;
   isEnabled: boolean;
 
@@ -459,6 +462,7 @@ export const PlaceholderCameraSettings: UiCameraConfiguration = reactive({
   minGain: 0,
   maxGain: 100,
   advancedProperties: [],
+  autoTuneParams: [],
   matchedCameraInfo: {
     type: PVFileCamera,
     name: "Foobar",

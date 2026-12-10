@@ -153,6 +153,7 @@ export const useCameraSettingsStore = defineStore("cameraSettings", {
           minGain: d.minGain,
           maxGain: d.maxGain,
           advancedProperties: d.advancedProperties ?? [],
+          autoTuneParams: d.autoTuneParams ?? [],
           matchedCameraInfo: d.matchedCameraInfo,
           fpsLimit: d.fpsLimit,
           isEnabled: d.isEnabled,

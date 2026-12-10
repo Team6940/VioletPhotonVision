@@ -38,6 +38,7 @@ import org.photonvision.common.dataflow.DataChangeService.SubscriberHandle;
 import org.photonvision.common.dataflow.events.OutgoingUIEvent;
 import org.photonvision.common.dataflow.networktables.NTDataPublisher;
 import org.photonvision.common.dataflow.statusLEDs.StatusLEDConsumer;
+import org.photonvision.common.dataflow.websocket.UIAutoTuneParam;
 import org.photonvision.common.dataflow.websocket.UICameraConfiguration;
 import org.photonvision.common.dataflow.websocket.UIDataPublisher;
 import org.photonvision.common.dataflow.websocket.UIPhotonConfiguration;
@@ -59,6 +60,7 @@ import org.photonvision.vision.pipeline.OutputStreamPipeline;
 import org.photonvision.vision.pipeline.ReflectivePipelineSettings;
 import org.photonvision.vision.pipeline.UICalibrationData;
 import org.photonvision.vision.pipeline.result.CVPipelineResult;
+import org.photonvision.vision.processes.autotune.AutoTuneParam;
 import org.photonvision.vision.processes.autotune.AutoTuneRequest;
 import org.photonvision.vision.processes.autotune.PipelineAutoTuner;
 import org.photonvision.vision.target.TargetModel;
@@ -812,6 +814,14 @@ public class VisionModule implements AutoCloseable {
         ret.minGain = visionSource.getSettables().getMinGain();
         ret.maxGain = visionSource.getSettables().getMaxGain();
         ret.advancedProperties = visionSource.getSettables().getScannedProperties();
+        ret.autoTuneParams =
+                AutoTuneParam.resolve(
+                                pipelineManager.getCurrentPipelineSettings(),
+                                visionSource.getSettables(),
+                                List.of())
+                        .stream()
+                        .map(UIAutoTuneParam::new)
+                        .toList();
 
         ret.deactivated = config.deactivated;
         ret.isEnabled = getEnabled();

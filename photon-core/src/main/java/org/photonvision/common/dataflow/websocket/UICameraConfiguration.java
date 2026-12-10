@@ -71,6 +71,12 @@ public class UICameraConfiguration {
      */
     public List<UICameraRawProperty> advancedProperties;
 
+    /**
+     * Parameters Auto Tune may move for the current pipeline, with the driver's ranges already
+     * resolved. The UI renders this list directly.
+     */
+    public List<UIAutoTuneParam> autoTuneParams;
+
     public PVCameraInfo matchedCameraInfo;
     public boolean mismatch;
 

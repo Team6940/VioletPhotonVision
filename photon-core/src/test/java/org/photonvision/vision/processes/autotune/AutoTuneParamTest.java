@@ -86,6 +86,20 @@ class AutoTuneParamTest {
                         .cameraParam());
     }
 
+    /**
+     * The filter has to run before anything touches the driver: a caller that only tunes pipeline
+     * parameters must not need a live camera.
+     */
+    @Test
+    void resolveFiltersBeforeTouchingSettables() {
+        var resolved =
+                AutoTuneParam.resolve(
+                        new AprilTagPipelineSettings(), null, List.of("decimate", "blur"));
+
+        assertEquals(
+                List.of("decimate", "blur"), resolved.stream().map(AutoTuneParam::name).toList());
+    }
+
     @Test
     void pipelineParametersCarryUsableStepsWithinTheirBounds() {
         for (var param : AutoTuneParam.forPipeline(new AprilTagPipelineSettings())) {
