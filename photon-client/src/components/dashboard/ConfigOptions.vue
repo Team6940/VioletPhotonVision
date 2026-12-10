@@ -7,6 +7,7 @@ import type { PvTabItem } from "@/components/common/base/pv-tabs.vue";
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
 import InputTab from "@/components/dashboard/tabs/InputTab.vue";
 import AdvancedTab from "@/components/dashboard/tabs/AdvancedTab.vue";
+import AutoTuneTab from "@/components/dashboard/tabs/AutoTuneTab.vue";
 import ThresholdTab from "@/components/dashboard/tabs/ThresholdTab.vue";
 import ContoursTab from "@/components/dashboard/tabs/ContoursTab.vue";
 import AprilTagTab from "@/components/dashboard/tabs/AprilTagTab.vue";
@@ -27,6 +28,7 @@ interface ConfigOption {
 const allTabs = Object.freeze({
   inputTab: { tabName: "Input", component: InputTab },
   advancedTab: { tabName: "Advanced", component: AdvancedTab },
+  autoTuneTab: { tabName: "Auto Tune", component: AutoTuneTab },
   thresholdTab: { tabName: "Threshold", component: ThresholdTab },
   contoursTab: { tabName: "Contours", component: ContoursTab },
   apriltagTab: { tabName: "AprilTag", component: AprilTagTab },
@@ -52,6 +54,7 @@ const getTabGroups = (): ConfigOption[][] => {
       [
         allTabs.inputTab,
         allTabs.advancedTab,
+        allTabs.autoTuneTab,
         allTabs.thresholdTab,
         allTabs.contoursTab,
         allTabs.apriltagTab,
@@ -63,7 +66,7 @@ const getTabGroups = (): ConfigOption[][] => {
     ];
   } else if (xxlAndUp.value) {
     return [
-      [allTabs.inputTab, allTabs.advancedTab],
+      [allTabs.inputTab, allTabs.advancedTab, allTabs.autoTuneTab],
       [
         allTabs.thresholdTab,
         allTabs.contoursTab,

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
-import AutoTuneCard from "@/components/dashboard/AutoTuneCard.vue";
 import { computed } from "vue";
 import { useSettingsStore } from "@/stores/settings/GeneralSettingsStore";
 import { useStateStore } from "@/stores/StateStore";
@@ -217,6 +216,5 @@ const interactiveCols = computed(() =>
           args !== undefined && useCameraSettingsStore().changeCurrentPipelineSetting({ crosshair: args }, false)
       "
     />
-    <AutoTuneCard v-if="!useCameraSettingsStore().isDriverMode" />
   </div>
 </template>
