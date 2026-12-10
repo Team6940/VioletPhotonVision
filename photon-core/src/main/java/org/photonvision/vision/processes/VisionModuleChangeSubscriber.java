@@ -42,6 +42,17 @@ import org.wpilib.util.Pair;
 
 @SuppressWarnings("unchecked")
 public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
+    /**
+     * Commands that only touch counters, so they must not wait for a frame. Everything else is
+     * deferred to {@link #processSettingChanges()} on the vision thread; if the camera is not
+     * delivering frames those never run, which made the measurement buttons look dead.
+     */
+    private static final List<String> FRAME_INDEPENDENT_COMMANDS =
+            List.of(
+                    "startStabilityMeasurement",
+                    "stopStabilityMeasurement",
+                    "resetStabilityMeasurement");
+
     private final VisionModule parentModule;
     private final Logger logger;
     private List<VisionModuleChange<?>> settingChanges = new ArrayList<>();
@@ -63,6 +74,11 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
         if (event instanceof IncomingWebSocketEvent<T> wsEvent
                 && wsEvent.cameraUniqueName != null
                 && wsEvent.cameraUniqueName.equals(parentModule.uniqueName())) {
+            if (FRAME_INDEPENDENT_COMMANDS.contains(wsEvent.propertyName)) {
+                applyFrameIndependentCommand(wsEvent.propertyName);
+                return;
+            }
+
             logger.trace("Got PSC event - propName: " + wsEvent.propertyName);
             changeListLock.lock();
             try {
@@ -79,6 +95,16 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
             } finally {
                 changeListLock.unlock();
             }
+        }
+    }
+
+    /** Runs on the data change dispatch thread: these commands hold no pipeline state. */
+    private void applyFrameIndependentCommand(String propName) {
+        switch (propName) {
+            case "startStabilityMeasurement" -> parentModule.startStabilityMeasurement();
+            case "stopStabilityMeasurement" -> parentModule.stopStabilityMeasurement();
+            case "resetStabilityMeasurement" -> parentModule.resetStabilityMeasurement();
+            default -> logger.warn("Not a frame independent command: " + propName);
         }
     }
 
@@ -135,9 +161,12 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
                                 .setRawProperty(pair.getFirst(), pair.getSecond());
                         parentModule.saveAndBroadcastAll();
                     }
-                    case "startStabilityMeasurement" -> parentModule.startStabilityMeasurement();
-                    case "stopStabilityMeasurement" -> parentModule.stopStabilityMeasurement();
-                    case "resetStabilityMeasurement" -> parentModule.resetStabilityMeasurement();
+                    case "startStabilityMeasurement",
+                            "stopStabilityMeasurement",
+                            "resetStabilityMeasurement" ->
+                            logger.warn(
+                                    "Measurement commands are handled before the vision thread: "
+                                            + propName);
                     case "startAutoTune" -> startAutoTune((Map<String, Object>) newPropValue);
                     case "cancelAutoTune" -> parentModule.cancelAutoTune();
                     default -> {

@@ -40,7 +40,16 @@ public class DetectionStabilityMeasurer implements CVPipelineResultConsumer {
 
     private final String uniqueName;
 
-    private boolean running = false;
+    /**
+     * Guards the counters. Deliberately never held while publishing: a websocket send can block,
+     * and {@link #accept} runs on the vision thread, so publishing under the lock stalled the whole
+     * pipeline -- and with it the camera stream -- the moment a measurement started.
+     */
+    private final Object lock = new Object();
+
+    /** Read on the vision thread for every frame, so it is kept cheap. */
+    private volatile boolean running = false;
+
     private long frameCount = 0;
     private long totalDetections = 0;
     private final Map<Integer, Long> framesPerTag = new TreeMap<>();
@@ -58,82 +67,128 @@ public class DetectionStabilityMeasurer implements CVPipelineResultConsumer {
         // Dummy results (camera not connected yet, disabled, driver mode) have no frame
         if (result.inputAndOutputFrame == null) return;
 
-        frameCount++;
-        totalDetections += result.targets.size();
+        Map<String, Object> payload = null;
 
-        for (var target : result.targets) {
-            int id = target.getFiducialId();
-            if (id >= 0) framesPerTag.merge(id, 1L, Long::sum);
+        synchronized (lock) {
+            frameCount++;
+            totalDetections += result.targets.size();
+
+            for (var target : result.targets) {
+                int id = target.getFiducialId();
+                if (id >= 0) framesPerTag.merge(id, 1L, Long::sum);
+            }
+
+            long now = System.currentTimeMillis();
+            if (now - lastUpdateTime >= UPDATE_PERIOD_MS) {
+                lastUpdateTime = now;
+                payload = snapshotLocked();
+            }
         }
 
-        long now = System.currentTimeMillis();
-        if (now - lastUpdateTime >= UPDATE_PERIOD_MS) {
-            lastUpdateTime = now;
-            broadcast();
+        if (payload != null) publish(payload);
+    }
+
+    public void start() {
+        Map<String, Object> payload;
+
+        synchronized (lock) {
+            frameCount = 0;
+            totalDetections = 0;
+            framesPerTag.clear();
+            lastUpdateTime = 0;
+            running = true;
+            payload = snapshotLocked();
         }
+
+        publish(payload);
     }
 
-    public synchronized void start() {
-        frameCount = 0;
-        totalDetections = 0;
-        framesPerTag.clear();
-        lastUpdateTime = 0;
-        running = true;
-        broadcast();
+    public void stop() {
+        Map<String, Object> payload;
+
+        synchronized (lock) {
+            running = false;
+            payload = snapshotLocked();
+        }
+
+        publish(payload);
     }
 
-    public synchronized void stop() {
-        running = false;
-        broadcast();
+    public void reset() {
+        Map<String, Object> payload;
+
+        synchronized (lock) {
+            running = false;
+            frameCount = 0;
+            totalDetections = 0;
+            framesPerTag.clear();
+            lastUpdateTime = 0;
+            payload = snapshotLocked();
+        }
+
+        publish(payload);
     }
 
-    public synchronized void reset() {
-        running = false;
-        frameCount = 0;
-        totalDetections = 0;
-        framesPerTag.clear();
-        lastUpdateTime = 0;
-        broadcast();
-    }
-
-    public synchronized boolean isRunning() {
+    public boolean isRunning() {
         return running;
     }
 
-    public synchronized long getFrameCount() {
-        return frameCount;
+    public long getFrameCount() {
+        synchronized (lock) {
+            return frameCount;
+        }
     }
 
-    public synchronized long getTotalDetections() {
-        return totalDetections;
+    public long getTotalDetections() {
+        synchronized (lock) {
+            return totalDetections;
+        }
     }
 
-    public synchronized double getDetectionsPerFrame() {
-        return frameCount == 0 ? 0 : (double) totalDetections / frameCount;
+    public double getDetectionsPerFrame() {
+        synchronized (lock) {
+            return frameCount == 0 ? 0 : (double) totalDetections / frameCount;
+        }
     }
 
     /** Per tag ID: the fraction of frames in which that tag was seen. */
-    public synchronized Map<Integer, Double> getDetectionsPerFrameByTag() {
+    public Map<Integer, Double> getDetectionsPerFrameByTag() {
         Map<Integer, Double> ret = new TreeMap<>();
-        if (frameCount == 0) return ret;
-        for (var entry : framesPerTag.entrySet()) {
-            ret.put(entry.getKey(), (double) entry.getValue() / frameCount);
+
+        synchronized (lock) {
+            if (frameCount == 0) return ret;
+            for (var entry : framesPerTag.entrySet()) {
+                ret.put(entry.getKey(), (double) entry.getValue() / frameCount);
+            }
         }
+
         return ret;
     }
 
-    private void broadcast() {
+    private void publish(Map<String, Object> snapshot) {
+        Map<String, Object> uiMap = new HashMap<>();
+        uiMap.put(uniqueName, snapshot);
+
+        DataChangeService.getInstance()
+                .publishEvent(OutgoingUIEvent.wrappedOf("detectionStability", uiMap));
+    }
+
+    /** Builds the UI payload. Caller must hold {@link #lock}. */
+    private Map<String, Object> snapshotLocked() {
         Map<String, Object> data = new HashMap<>();
         data.put("running", running);
         data.put("frameCount", frameCount);
         data.put("totalDetections", totalDetections);
-        data.put("detectedPerFrame", getDetectionsPerFrame());
-        data.put("perTag", getDetectionsPerFrameByTag());
+        data.put("detectedPerFrame", frameCount == 0 ? 0.0 : (double) totalDetections / frameCount);
 
-        Map<String, Object> uiMap = new HashMap<>();
-        uiMap.put(uniqueName, data);
+        Map<Integer, Double> perTag = new TreeMap<>();
+        if (frameCount > 0) {
+            for (var entry : framesPerTag.entrySet()) {
+                perTag.put(entry.getKey(), (double) entry.getValue() / frameCount);
+            }
+        }
+        data.put("perTag", perTag);
 
-        DataChangeService.getInstance()
-                .publishEvent(OutgoingUIEvent.wrappedOf("detectionStability", uiMap));
+        return data;
     }
 }
