@@ -52,12 +52,12 @@ If `deploy` aborts part way it can leave the service stopped, so check `systemct
 The board has no display, so it is reached over a USB-Ethernet adapter. Windows Internet Connection Sharing (ICS) is what makes that link work — it pins the host side of the adapter to `192.168.137.1/24` and it is also the DHCP server that gives the board an address. Without ICS the board has no address on that link at all.
 
 1. Plug the board into the USB-Ethernet adapter.
-2. Run `ncpa.cpl` to open Network Connections, then open **Properties** on the **uplink** adapter — the Wi-Fi one, *not* the Ethernet adapter — and on the **Sharing** tab tick *Allow other network users to connect through this computer's internet connection*, pick the USB-Ethernet adapter as the home networking connection, and click OK. Windows then pins `以太网 3` to `192.168.137.1/24` itself and marks it as shared.
+2. Run `ncpa.cpl` to open Network Connections, then open **Properties** on the **uplink** adapter — the Wi-Fi one, *not* the Ethernet adapter — and on the **Sharing** tab tick *Allow other network users to connect through this computer's internet connection*, pick the USB-Ethernet adapter as the home networking connection, and click OK. Windows then pins the adapter to `192.168.137.1/24` itself and marks it as shared.
 
 The host side should then be at the address ICS owns:
 
 ```powershell
-Get-NetIPAddress -AddressFamily IPv4 | Where-Object InterfaceAlias -eq '以太网 3'
+Get-NetIPAddress -AddressFamily IPv4 | Where-Object InterfaceAlias -eq 'name of the adapter'
 # IPAddress 192.168.137.1  PrefixLength 24
 ```
 
@@ -82,13 +82,23 @@ Windows already ships the OpenSSH client (`ssh -V`), and the sweep script only u
 
 ### Java runtime on the board
 
-The official image ships Java 17, which cannot load our Java 25 jar, so the board runtime has to be upgraded. A JRE is enough, the server does not compile anything:
+The official image ships Java 17, which cannot load our Java 25 jar, so the board runtime has to be upgraded. A JRE is enough, the server does not compile anything. Fetch it on the Windows side and copy it across: the board only reaches the internet through the shared Wi-Fi link, which is far slower than the USB-Ethernet cable.
+
+```powershell
+curl.exe -fL --ssl-no-revoke -o "$env:TEMP\jre25.tar.gz" `
+    "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"
+scp "$env:TEMP\jre25.tar.gz" photon@192.168.137.42:/tmp/jre25.tar.gz
+```
+
+`--ssl-no-revoke` works around this machine's certificate revocation check; a host that does not need it can drop the flag. The tarball is ~60 MB.
+
+Then on the board:
 
 ```bash
-curl -fL -o /tmp/jre25.tar.gz "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"
 sudo mkdir -p /opt/java25
 sudo tar -xzf /tmp/jre25.tar.gz -C /opt/java25 --strip-components=1
 /opt/java25/bin/java -version   # openjdk version "25.0.5.1" Temurin-25.0.5.1+2
+sudo rm /tmp/jre25.tar.gz
 ```
 
 Point the service at it, otherwise `photonvision.service` keeps starting the system Java:
