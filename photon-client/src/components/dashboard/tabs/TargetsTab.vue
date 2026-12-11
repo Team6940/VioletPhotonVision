@@ -13,14 +13,20 @@ const currentPipelineSettings = computed<ActivePipelineSettings>(
 const targetRowHeight = 32;
 const maxReservedTargetRows = 5;
 
-const displayedTargets = computed(() => {
-  const targets = useStateStore().currentPipelineResults?.targets ?? [];
-  return targets.slice(0, currentPipelineSettings.value.outputMaximumTargets);
+// outputMaximumTargets arrives from the backend; a missing or malformed value makes the
+// placeholder v-for below receive NaN, which Vue turns into `new Array(NaN)` and the whole tab
+// throws "Invalid array length" instead of rendering.
+const maximumTargets = computed(() => {
+  const value = currentPipelineSettings.value.outputMaximumTargets;
+  return Number.isFinite(value) ? value : 20;
 });
 
-const reservedTargetRowCount = computed(() =>
-  Math.min(maxReservedTargetRows, currentPipelineSettings.value.outputMaximumTargets)
-);
+const displayedTargets = computed(() => {
+  const targets = useStateStore().currentPipelineResults?.targets ?? [];
+  return targets.slice(0, maximumTargets.value);
+});
+
+const reservedTargetRowCount = computed(() => Math.min(maxReservedTargetRows, maximumTargets.value));
 
 const placeholderTargetRowCount = computed(() =>
   Math.max(0, reservedTargetRowCount.value - Math.max(1, displayedTargets.value.length))

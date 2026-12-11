@@ -57,9 +57,16 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
     /** The device's gain control, if it has one. Resolved by {@link #resolveGainProperty()}. */
     protected VideoProperty gainProp = null;
 
-    /** Gain property names we accept, in priority order. */
+    /**
+     * Gain property names we accept, in priority order.
+     *
+     * <p>`raw_gain` comes first because that is what CSCore exposes for the driver's own `gain`
+     * control, with the driver's real range. The unprefixed `gain` CSCore reports alongside it is a
+     * rescaled copy (observed 0..100 on a camera whose driver range is 0..1023), so preferring it
+     * silently caps the gain slider fourfold.
+     */
     protected static final List<String> GAIN_PROPERTY_NAMES =
-            List.of("gain", "sensor_gain", "analog_gain", "digital_gain", "gain_absolute");
+            List.of("raw_gain", "gain", "sensor_gain", "analog_gain", "digital_gain", "gain_absolute");
 
     /**
      * Properties we already expose through a dedicated PhotonVision setting (or that we pin in
@@ -81,6 +88,9 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
                     "iso_sensitivity",
                     "iso_sensitivity_auto",
                     // Gain -- has its own slider
+                    // CSCore prefixes the driver control with raw_; the unprefixed name is a rescaled
+                    // copy, so both have to be listed or the slider's control reappears below.
+                    "raw_gain",
                     "gain",
                     "gain_absolute",
                     "gain_automatic",
@@ -88,6 +98,7 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
                     "analog_gain",
                     "digital_gain",
                     // Brightness -- has its own slider
+                    "raw_brightness",
                     "brightness",
                     // White balance -- has its own controls
                     "white_balance_temperature",

@@ -181,10 +181,14 @@ public class DetectionStabilityMeasurer implements CVPipelineResultConsumer {
         data.put("totalDetections", totalDetections);
         data.put("detectedPerFrame", frameCount == 0 ? 0.0 : (double) totalDetections / frameCount);
 
-        Map<Integer, Double> perTag = new TreeMap<>();
+        // Keys must be strings: this map is serialised straight to JSON for the UI, and an integer
+        // key makes the jsonb writer throw a ClassCastException. That exception killed every
+        // broadcast once the first tag was seen, so the measurement looked frozen exactly when it
+        // started producing something.
+        Map<String, Double> perTag = new TreeMap<>();
         if (frameCount > 0) {
             for (var entry : framesPerTag.entrySet()) {
-                perTag.put(entry.getKey(), (double) entry.getValue() / frameCount);
+                perTag.put(String.valueOf(entry.getKey()), (double) entry.getValue() / frameCount);
             }
         }
         data.put("perTag", perTag);

@@ -72,6 +72,10 @@ node {
 
 tasks.register('copyClientUIToResources', Sync) {
     from "${projectDir}/../photon-client/dist/"
+    // The Documentation entry in the sidebar loads docs/index.html off the same origin, so the
+    // Sphinx output has to be shipped too. Built separately with:
+    //   python -m sphinx -b html docs/source docs/build/html
+    from("$rootDir/docs/build/html") { into "docs" }
     into "${buildDir}/ui/web/"
 }
 sourceSets.main.resources.srcDir "${buildDir}/ui/"
@@ -94,6 +98,54 @@ processResources {
 
 run {
     environment "PATH_PREFIX", "../"
+
+    // photon-targeting builds photontargetingJNI for the host but never publishes it into the
+    // wpilibNatives configuration, so the generated ResourceInformation.json leaves it out and
+    // CombinedRuntimeLoader fails with "Could not find library photontargetingJNI". Index the
+    // freshly built libraries here, after the resource tasks have run, so a regeneration cannot
+    // drop them again.
+    doFirst {
+        def resources = project(':photon-core').layout.buildDirectory
+                .dir('NativeMain/AssembledResources').get().asFile
+        def indexFile = new File(resources, 'ResourceInformation.json')
+        if (!indexFile.exists()) {
+            logger.warn("No native resource index at ${indexFile}; skipping the local native patch")
+            return
+        }
+
+        def index = new groovy.json.JsonSlurper().parse(indexFile)
+        def platform = index.platforms.keySet().first()
+        def arch = index.platforms[platform].architectures.keySet().first()
+        def hashes = index.platforms[platform].architectures[arch].fileHashes
+        def classifier = platform + arch
+
+        def built = project(':photon-targeting').layout.buildDirectory.get().asFile
+        def natives = []
+        ["photontargeting", "photontargetingJNI"].each { name ->
+            natives += fileTree(built) {
+                include "**/${classifier}/release/${name}.dll"
+                include "**/${classifier}/release/${name}.so"
+            }.files
+        }
+
+        natives.each { library ->
+            def resource = "/${platform}/${arch}/shared/${library.name}"
+            hashes[resource] = java.security.MessageDigest.getInstance("MD5")
+                    .digest(library.bytes).encodeHex().toString()
+            def destination = new File(resources, resource.substring(1))
+            destination.parentFile.mkdirs()
+            destination.bytes = library.bytes
+            logger.lifecycle("Indexed local native ${library.name} for ${platform}/${arch}")
+        }
+
+        def combined = java.security.MessageDigest.getInstance("MD5")
+        hashes.keySet().sort().each { key ->
+            combined.update(key.getBytes())
+            combined.update(hashes[key].getBytes())
+        }
+        index.hash = combined.digest().encodeHex().toString()
+        indexFile.text = groovy.json.JsonOutput.toJson(index)
+    }
 
     if (project.hasProperty("profile")) {
         jvmArgs=[
